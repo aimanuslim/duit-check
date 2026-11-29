@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks';
 import { addRule } from '../actions';
 import { keywordGroups, type KeywordGroup } from '../engine';
 import { rm } from '../money';
-import { CategoryPicker, Empty, Header, Sheet, Toast, useData } from '../ui';
+import { CategoryPicker, Empty, Header, HelpLink, Sheet, Toast, useData } from '../ui';
 
 export function Keywords() {
   const [d, reload] = useData();
@@ -15,7 +15,7 @@ export function Keywords() {
 
   return (
     <main>
-      <Header title="Cari keyword 🔎" back="/more" />
+      <Header title="Cari keyword 🔎" back="/more" action={<HelpLink section="keyword" />} />
       <p class="muted small">Merchant dari statement kau, susun ikut jumlah duit. Tap satu → pilih kategori → jadi rule, semua yg sama terus ikut.</p>
       <label class="check">
         <input type="checkbox" checked={onlyNew} onChange={(e) => setOnlyNew((e.target as HTMLInputElement).checked)} />

@@ -5,6 +5,7 @@ const LINKS = [
   ['#/keywords', '🔎', 'Cari keyword', 'Pilih merchant dari data kau, terus jadikan rule'],
   ['#/accounts', '🏦', 'Akaun & kad', 'Rename, link kad supplementary'],
   ['#/settings', '💾', 'Backup & settings', 'Export/import, padam data'],
+  ['/panduan.html', '📖', 'Buku panduan', 'Cara guna, zakat, FAQ'],
 ];
 
 export const More = () => (

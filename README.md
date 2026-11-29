@@ -21,6 +21,10 @@ PWA offline utk baca statement PDF bank, tengok duit lari mana (semua akaun + ka
   - Kehendak/leisure x ditolak.
   - Ni anggaran je; confirm dgn pusat zakat negeri.
 
+## Buku panduan
+
+Panduan pengguna penuh ada kat `/panduan.html` (dalam app: **Lagi → Buku panduan**, atau butang **?** kat setiap skrin). Dia static, offline, boleh print, dan sesuai dikongsi kat orang lain. Source: `public/panduan.{html,css,js}`.
+
 ## Tambah bank / akaun pelaburan baru
 
 Buat parser baru dalam `src/parse/` yg implement `Parser` (`detect(lines)` + `parse(lines)`), lepas tu daftar dalam `PARSERS` kat `src/parse/index.ts`.

@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="ms">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Buku Panduan Duit Check</title>
+    <meta name="description" content="Cara guna Duit Check: import statement bank, susun kategori, faham overview, kira zakat, dan backup data." />
+    <meta name="theme-color" content="#F3FAF6" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0B1512" media="(prefers-color-scheme: dark)" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/panduan.css" />
+    <script src="/panduan.js" defer></script>
+  </head>
+  <body>
+    <!-- Icon sprite: one stroke style (2px, round), 24px grid. Decorative next to text → aria-hidden. -->
+    <svg class="sprite" aria-hidden="true" focusable="false">
+      <symbol id="i-start" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" /></symbol>
+      <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" /></symbol>
+      <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></symbol>
+      <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z" /><circle cx="7.5" cy="7.5" r="1.5" /></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" /></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z" /><path d="M9 12l2 2 4-4" /></symbol>
+      <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5v.01" /></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10" /></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3l10 18H2z" /><path d="M12 10v4M12 17.5v.01" /></symbol>
+      <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" /></symbol>
+    </svg>
+
+    <a class="skip" href="#isi">Lompat ke isi</a>
+
+    <header class="hero">
+      <div class="wrap">
+        <a class="back" href="/#/more"><svg class="ic"><use href="#i-back" /></svg>Balik ke app</a>
+        <p class="eyebrow">Buku Panduan</p>
+        <h1>Duit Check, step by step</h1>
+        <p class="lede">Import statement bank, tengok duit lari mana, kira zakat. Semua jalan dalam phone kau je — PDF & data x pernah keluar.</p>
+        <div class="search" role="search">
+          <svg class="ic"><use href="#i-search" /></svg>
+          <label class="sr-only" for="q">Cari dalam panduan</label>
+          <input id="q" type="search" placeholder="Cari… (cth: zakat, supplementary, backup)" autocomplete="off" />
+        </div>
+        <p id="q-status" class="q-status" role="status" aria-live="polite"></p>
+      </div>
+    </header>
+
+    <main id="isi" class="wrap">
+      <nav class="cats" aria-label="Topik">
+        <a href="#mula"><svg class="ic"><use href="#i-start" /></svg><span><b>Mula</b><small>Install & first run</small></span></a>
+        <a href="#import"><svg class="ic"><use href="#i-upload" /></svg><span><b>Import</b><small>Masukkan statement PDF</small></span></a>
+        <a href="#overview"><svg class="ic"><use href="#i-chart" /></svg><span><b>Overview</b><small>Faham nombor2 tu</small></span></a>
+        <a href="#kategori"><svg class="ic"><use href="#i-tag" /></svg><span><b>Kategori & rule</b><small>Susun auto</small></span></a>
+        <a href="#zakat"><svg class="ic"><use href="#i-moon" /></svg><span><b>Zakat</b><small>Dengan / tanpa tolakan</small></span></a>
+        <a href="#backup"><svg class="ic"><use href="#i-shield" /></svg><span><b>Backup & privasi</b><small>Jaga data kau</small></span></a>
+        <a href="#faq"><svg class="ic"><use href="#i-help" /></svg><span><b>Soalan lazim</b><small>FAQ</small></span></a>
+      </nav>
+
+      <section class="flow" aria-labelledby="flow-h" data-search>
+        <h2 id="flow-h">Gambaran besar</h2>
+        <ol class="steps">
+          <li><b>PDF statement</b><span>Maybank / AmBank</span></li>
+          <li><b>Parse & semak baki</b><span>baki awal ± transaksi = baki akhir</span></li>
+          <li><b>Pindahan dipadankan</b><span>bayar kad dari savings x kira 2 kali</span></li>
+          <li><b>Kategori auto</b><span>ikut rule keyword kau</span></li>
+          <li><b>Overview & Zakat</b><span>tahun / bulan, semua akaun</span></li>
+        </ol>
+      </section>
+
+      <section id="mula" class="doc" data-search>
+        <h2><svg class="ic"><use href="#i-start" /></svg>Mula</h2>
+        <h3>Install kat iPhone</h3>
+        <ol>
+          <li>Buka link Duit Check kat <b>Safari</b> (bukan Chrome — iOS hanya bagi Safari install web app).</li>
+          <li>Tekan butang <b>Share</b> → <b>Add to Home Screen</b> → <b>Add</b>.</li>
+          <li>Buka sekali dari Home Screen masa ada internet. Lepas tu dia jalan <b>offline sepenuhnya</b> — airplane mode pun ok.</li>
+        </ol>
+        <h3>Install kat Android / laptop</h3>
+        <p>Buka kat Chrome / Edge → menu → <b>Install app</b> (atau "Add to Home screen").</p>
+        <div class="note">
+          <svg class="ic"><use href="#i-alert" /></svg>
+          <p>Data disimpan dalam browser phone tu je. Kalau kau delete app, clear Safari data, atau tukar phone — data hilang <b>kecuali</b> kau ada backup. Baca <a href="#backup">Backup</a>.</p>
+        </div>
+        <h3>5 tab kat bawah</h3>
+        <dl class="defs">
+          <dt>Overview</dt><dd>Ringkasan masuk, keperluan, kehendak, simpanan ikut tahun/bulan/akaun.</dd>
+          <dt>Transaksi</dt><dd>Semua transaksi. Cari, tapis, tukar kategori.</dd>
+          <dt>Import</dt><dd>Masukkan PDF statement & senarai statement yg dah masuk.</dd>
+          <dt>Zakat</dt><dd>Kiraan zakat pendapatan.</dd>
+          <dt>Lagi</dt><dd>Kategori & rule, Cari keyword, Akaun & kad, Backup & settings, panduan ni.</dd>
+        </dl>
+      </section>
+
+      <section id="import" class="doc" data-search>
+        <h2><svg class="ic"><use href="#i-upload" /></svg>Import statement</h2>
+        <h3>Format yg disokong sekarang</h3>
+        <table>
+          <thead><tr><th>Bank</th><th>Jenis</th><th>Nota</th></tr></thead>
+          <tbody>
+            <tr><td>Maybank</td><td>Akaun simpanan / semasa</td><td>cth Personal Saver-i. Ada baki berjalan.</td></tr>
+            <tr><td>Maybank</td><td>Kad kredit</td><td>Satu PDF boleh ada 2 kad (cth AMEX + Visa). Dua2 dibaca.</td></tr>
+            <tr><td>AmBank</td><td>Kad kredit</td><td>Kad utama (P), supplementary (S) & kad lain dalam statement sama.</td></tr>
+          </tbody>
+        </table>
+        <h3>Langkah</h3>
+        <ol>
+          <li>Download e-statement <b>PDF</b> dari internet banking / email bank kau. Jangan screenshot — kena PDF asal.</li>
+          <li>Tab <b>Import</b> → pilih PDF. Boleh pilih banyak sekali gus.</li>
+          <li>Semak kad preview:
+            <ul>
+              <li><span class="ok"><svg class="ic"><use href="#i-check" /></svg>baki match</span> — baki awal ± semua transaksi = baki akhir. Maksudnya x ada transaksi tertinggal.</li>
+              <li><span class="bad"><svg class="ic"><use href="#i-alert" /></svg>baki x match</span> — ada transaksi yg parser x baca betul. Kau masih boleh import, tapi angka akaun tu mungkin x tepat.</li>
+            </ul>
+          </li>
+          <li>Tekan <b>Import</b>. App terus padankan pindahan & apply rule kategori.</li>
+        </ol>
+        <h3>Benda yg app buat auto</h3>
+        <ul>
+          <li><b>Statement sama 2 kali</b> (walaupun download semula, nama file lain) → di-skip. Kenal ikut bank + tarikh penyata + akaun.</li>
+          <li><b>PDF berpassword</b> → app minta password. Password tu guna utk buka je, x disimpan.</li>
+          <li><b>Salah import?</b> Kat bawah tab Import, tekan ikon tong sampah kat statement tu. Semua transaksi dia dibuang sekali.</li>
+        </ul>
+      </section>
+
+      <section id="overview" class="doc" data-search>
+        <h2><svg class="ic"><use href="#i-chart" /></svg>Faham Overview</h2>
+        <p>Pilih tahun, bulan (atau "Setahun"), dan akaun. Pilih kad utama = termasuk kad supplementary bawah dia.</p>
+        <dl class="defs">
+          <dt>Masuk</dt><dd>Jumlah kategori bucket <b>Pendapatan</b> (gaji, cashback, refund…).</dd>
+          <dt>Keperluan</dt><dd>Duit keluar dalam kategori bucket Keperluan. Refund dalam kategori tu mengurangkan jumlah.</dd>
+          <dt>Kehendak / leisure</dt><dd>Duit keluar dalam bucket Kehendak.</dd>
+          <dt>Simpan & labur</dt><dd>Bersih duit ke ASB, saham, Tabung Haji dll. <b>Negatif</b> = kau keluarkan lebih dari masukkan bulan tu.</dd>
+          <dt>Baki</dt><dd>Masuk − keperluan − kehendak − simpan. Duit yg x ke mana2 (masih dalam akaun).</dd>
+        </dl>
+        <div class="note">
+          <svg class="ic"><use href="#i-alert" /></svg>
+          <p>Banner <b>"belum kategori"</b> muncul kalau ada transaksi x berkategori. Transaksi ni <b>x masuk</b> mana2 tile (atau zakat). Tap banner tu utk sort.</p>
+        </div>
+        <p>Senarai <b>Ikut kategori</b> boleh tap — terus buka transaksi kategori tu. Jadual <b>Bulan ke bulan</b> pun boleh tap utk zoom ke bulan tu.</p>
+      </section>
+
+      <section id="kategori" class="doc" data-search>
+        <h2><svg class="ic"><use href="#i-tag" /></svg>Kategori, bucket & rule</h2>
+        <h3>Bucket = "Kira sebagai"</h3>
+        <p>Setiap kategori duduk dalam satu bucket. Bucket tentukan macam mana dia dikira kat Overview:</p>
+        <table>
+          <thead><tr><th>Bucket</th><th>Contoh kategori</th><th>Dikira sebagai</th></tr></thead>
+          <tbody>
+            <tr><td><span class="sw sw-k"></span>Keperluan</td><td>Groceries, bil, minyak, takaful, hutang</td><td>Belanja wajib</td></tr>
+            <tr><td><span class="sw sw-h"></span>Kehendak</td><td>Makan luar, shopping, langganan, travel</td><td>Belanja leisure</td></tr>
+            <tr><td><span class="sw sw-s"></span>Simpanan</td><td>ASB, Moomoo, Wahed, TH</td><td>Duit disimpan / dilabur</td></tr>
+            <tr><td><span class="sw sw-p"></span>Pendapatan</td><td>Gaji, cashback, refund</td><td>Duit masuk</td></tr>
+            <tr><td><span class="sw sw-x"></span>Pindahan</td><td>Bayar kad, transfer ke akaun sendiri</td><td><b>X dikira langsung</b></td></tr>
+          </tbody>
+        </table>
+        <p>Kategori kau buat sendiri: <b>Lagi → Kategori & rule → + Kategori</b>. Pilih emoji, nama, bucket.</p>
+
+        <h3>Kenapa ada "Pindahan"?</h3>
+        <p>Kau belanja RM100 guna kad → statement kad tunjuk −RM100. Bila kau bayar kad dari savings → statement savings tunjuk −RM100 lagi. Kalau dua2 dikira, belanja kau nampak RM200. App padankan bayaran tu auto sebagai Pindahan bila:</p>
+        <ul>
+          <li>amaun <b>sama</b> (satu keluar, satu masuk),</li>
+          <li>dalam <b>4 hari</b>,</li>
+          <li>salah satu belah ialah <b>kad kredit</b>.</li>
+        </ul>
+        <p>Transfer ke akaun sendiri yg lain (bukan kad) — set kategori Pindahan sendiri sekali, then buat rule.</p>
+
+        <h3 id="rule">Rule keyword</h3>
+        <p>Rule = "kalau description ada perkataan ni, masuk kategori ni". Contoh: <code>FOODPANDA</code> → Makan luar.</p>
+        <ul>
+          <li>Keyword x kira huruf besar/kecil.</li>
+          <li>Kalau 2 rule match, <b>keyword paling panjang menang</b> — <code>AEON CREDIT</code> (hutang) kalahkan <code>AEON CO</code> (groceries).</li>
+          <li>Kategori yg kau <b>set sendiri</b> x akan kena overwrite oleh rule.</li>
+          <li>App dah siap dengan rule default (TNB, TOLL, SHOPEE, PETRONAS…). Edit/buang ikut suka.</li>
+        </ul>
+
+        <h3>3 cara paling laju susun transaksi</h3>
+        <ol>
+          <li><b>Dari satu transaksi:</b> tap transaksi → pilih kategori. Kalau checkbox <b>"Jadikan rule"</b> ditanda, semua transaksi merchant yg sama ikut sekali (sekarang & import akan datang). Boleh pendekkan keyword dulu.</li>
+          <li id="keyword"><b>Cari keyword:</b> Lagi → <b>Cari keyword</b>. Senarai merchant dari data kau, susun ikut jumlah RM terbesar. Tap → pilih kategori → siap. Paling efektif utk first import.</li>
+          <li><b>Cadangan:</b> transaksi belum kategori yg merchant dia pernah kau set akan tunjuk butang <b>💡 Cadangan</b>.</li>
+        </ol>
+        <p>Nak transaksi tu ikut rule balik? Buka → <b>Balik auto</b>.</p>
+      </section>
+
+      <section id="zakat" class="doc" data-search>
+        <h2><svg class="ic"><use href="#i-moon" /></svg>Zakat pendapatan</h2>
+        <div class="formula" aria-label="Formula zakat dengan tolakan">
+          <div><small>Pendapatan</small><b>Masuk</b></div>
+          <span aria-hidden="true">−</span>
+          <div><small>Kategori bertanda</small><b>Tolakan</b></div>
+          <span aria-hidden="true">=</span>
+          <div><small>Lebihan</small><b>Asas</b></div>
+          <span aria-hidden="true">×</span>
+          <div class="hl"><small>Kadar</small><b>2.5%</b></div>
+        </div>
+        <h3>Dua kaedah</h3>
+        <dl class="defs">
+          <dt>Dengan tolakan (default)</dt><dd>2.5% × (pendapatan − semua kategori yg ditanda <b>"Tolak masa kira zakat"</b>).</dd>
+          <dt>Tanpa tolakan</dt><dd>2.5% × pendapatan kasar.</dd>
+        </dl>
+        <h3>Pilih apa yg ditolak</h3>
+        <p>Bucket tu utk Overview. <b>Toggle "Tolak masa kira zakat"</b> pula utk zakat — dua benda berasingan.</p>
+        <ul>
+          <li>Default: semua kategori <b>Keperluan</b> ditolak, yg lain x.</li>
+          <li>Panduan negeri kau benarkan tolakan lain (cth <b>pemberian kepada ibu bapa</b>)? Edit kategori tu → tanda toggle. Dia kekal "Kehendak" kat Overview tapi ditolak masa kira zakat.</li>
+          <li>Pendapatan & Pindahan x boleh ditanda.</li>
+        </ul>
+        <h3>Contoh</h3>
+        <table class="num">
+          <tbody>
+            <tr><td>Gaji setahun</td><td>RM60,000.00</td></tr>
+            <tr><td>− Keperluan (bertanda)</td><td>RM30,000.00</td></tr>
+            <tr><td>− Pemberian mak ayah (bertanda)</td><td>RM6,000.00</td></tr>
+            <tr><td>= Lebihan</td><td>RM24,000.00</td></tr>
+            <tr class="total"><td>Zakat 2.5%</td><td>RM600.00</td></tr>
+          </tbody>
+        </table>
+        <p class="muted">Makan luar RM8,000 dalam contoh ni <b>x ditolak</b> — leisure x mengurangkan zakat.</p>
+        <h3>Nisab</h3>
+        <p>Nisab berubah ikut harga emas & negeri. App x guna internet, so kau <b>isi sendiri</b> nisab setahun kat tab Zakat (ikut tahun). Kalau lebihan setahun bawah nisab, zakat = RM0. Kalau belum isi, app kira je tanpa semak nisab.</p>
+        <p><b>Ikut bulan:</b> jadual bulanan = bahagian bulan tu je. Semakan nisab tetap ikut setahun.</p>
+        <div class="note">
+          <svg class="ic"><use href="#i-alert" /></svg>
+          <p>Ni <b>anggaran</b>. Kaedah, item tolakan & had maksimum berbeza ikut negeri. Sahkan dengan pusat zakat negeri kau (cth LZS utk Selangor) sebelum bayar. Transaksi <b>belum kategori</b> x masuk kiraan.</p>
+        </div>
+      </section>
+
+      <section id="backup" class="doc" data-search>
+        <h2><svg class="ic"><use href="#i-shield" /></svg>Backup & privasi</h2>
+        <h3>Privasi</h3>
+        <ul>
+          <li>PDF dibaca <b>dalam phone</b> (pdf.js dibundle dalam app). Takde server, takde upload, takde analytics.</li>
+          <li>Lepas first load, app x buat sebarang request network langsung.</li>
+          <li>Data dalam IndexedDB browser tu je — app lain / website lain x boleh baca.</li>
+        </ul>
+        <h3>Export backup</h3>
+        <ol>
+          <li>Lagi → <b>Backup & settings</b>.</li>
+          <li>(Optional) isi <b>passphrase</b> — backup di-encrypt (AES-GCM). <b>Lupa passphrase = backup x boleh buka.</b> Takde reset.</li>
+          <li><b>Export backup</b> → save kat Files / iCloud / Drive. Nama sama setiap kali (<code>duit-check-backup.json</code>), so dia replace yg lama.</li>
+          <li>Nak simpan versi lama? Guna <b>Export copy bertarikh</b>.</li>
+        </ol>
+        <p>App ingatkan kau kalau dah lebih 14 hari x backup.</p>
+        <h3>Restore</h3>
+        <ol>
+          <li><b>Import backup</b> → pilih file → masukkan passphrase kalau berkunci.</li>
+          <li>Pilih <b>Replace semua</b> (ganti semua data) atau <b>Merge</b> (gabung — rekod lagi baru menang).</li>
+        </ol>
+        <h3>Padam semua</h3>
+        <p>Backup & settings → <b>Padam semua…</b> → taip <code>PADAM</code>. X boleh undo.</p>
+      </section>
+
+      <section id="faq" class="doc" aria-labelledby="faq-h">
+        <h2 id="faq-h"><svg class="ic"><use href="#i-help" /></svg>Soalan lazim</h2>
+        <details data-search>
+          <summary>Bank aku x ada dalam senarai. Boleh tambah?</summary>
+          <p>Belum lagi buat masa ni. Format statement tiap bank lain, so setiap bank perlu parser sendiri. Bank & akaun pelaburan lain akan ditambah dari masa ke masa.</p>
+        </details>
+        <details data-search>
+          <summary>Kenapa statement aku tunjuk "baki x match"?</summary>
+          <p>Parser terlepas atau salah baca sekurang-kurangnya satu baris (biasanya format baru dari bank). Kau masih boleh import, tapi semak transaksi akaun tu. Bank kadang2 tukar layout PDF.</p>
+        </details>
+        <details data-search>
+          <summary>Kad supplementary pasangan aku masuk mana?</summary>
+          <p>Kad (S) jadi akaun sendiri yg di-link bawah kad utama. Pilih kad utama kat Overview = termasuk supplementary. Link boleh diubah kat Lagi → Akaun & kad.</p>
+        </details>
+        <details data-search>
+          <summary>Bayar kad kredit kenapa x masuk belanja?</summary>
+          <p>Sebab belanja sebenar dah dikira dari transaksi kad tu sendiri. Bayaran dari savings ke kad cuma pindah duit — kalau dikira, jadi double. Tengok <a href="#kategori">Pindahan</a>.</p>
+        </details>
+        <details data-search>
+          <summary>Refund / cashback masuk mana?</summary>
+          <p>Cashback default masuk "Cashback & refund" (Pendapatan). Refund utk barang tertentu lebih tepat kalau kau letak dalam kategori barang asal — dia akan kurangkan belanja kategori tu.</p>
+        </details>
+        <details data-search>
+          <summary>Transfer ke family / kawan masuk apa?</summary>
+          <p>Ikut kau. Buat kategori cth "Keluarga" atau "Pemberian mak ayah", pilih bucket, dan tanda "Tolak masa kira zakat" kalau panduan negeri kau benarkan. Tanda "Jadikan rule" supaya transfer lain ke nama sama ikut auto.</p>
+        </details>
+        <details data-search>
+          <summary>Transaksi Sept muncul dalam statement Okt?</summary>
+          <p>App guna <b>tarikh transaksi</b>, bukan tarikh pos. Belian 29 Sept yg dipos 1 Okt dikira bulan Sept.</p>
+        </details>
+        <details data-search>
+          <summary>Statement kad ada 2 kad, kenapa 2 akaun?</summary>
+          <p>Setiap kad dikira akaun berasingan (cth AMEX & Visa), so kau boleh tapis satu2. Pilih "Semua akaun" utk tengok gabungan.</p>
+        </details>
+        <details data-search>
+          <summary>Boleh guna kat 2 phone?</summary>
+          <p>Data x sync auto (takde server). Export backup dari phone A, import dengan <b>Merge</b> kat phone B.</p>
+        </details>
+        <details data-search>
+          <summary>Lupa passphrase backup</summary>
+          <p>Maaf — x boleh dibuka. Encryption tu memang direka supaya takde siapa (termasuk app) boleh buka tanpa passphrase. Export backup baru dari phone yg masih ada data.</p>
+        </details>
+        <p id="q-empty" class="empty" hidden>Takde yg match. Cuba perkataan lain — cth "kad", "nisab", "rule".</p>
+      </section>
+
+      <footer class="foot">
+        <p>Duit Check · offline, data kekal dalam peranti kau. <a href="/">Buka app</a></p>
+      </footer>
+    </main>
+  </body>
+</html>

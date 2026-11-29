@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import { BackupError, NeedsPassphrase, applyImport, exportToUser, getLastBackupAt, parseBackup, summarize, type BackupFile } from '../backup';
 import { deleteAll, getMeta, seedIfEmpty } from '../db';
-import { Header, Sheet, Toast, useAsync } from '../ui';
+import { Header, HelpLink, Sheet, Toast, useAsync } from '../ui';
 
 export function Settings() {
   const [info, reload] = useAsync(async () => ({ last: await getLastBackupAt(), persist: await getMeta<boolean>('persistRequested') }));
@@ -33,7 +33,7 @@ export function Settings() {
 
   return (
     <main>
-      <Header title="Backup & settings" back="/more" />
+      <Header title="Backup & settings" back="/more" action={<HelpLink section="backup" />} />
       <section class="card form">
         <h3>💾 Backup</h3>
         <p class="muted small">

@@ -5,7 +5,7 @@ import { rm } from '../money';
 import { parseLines } from '../parse';
 import { PasswordNeeded, pdfToLines } from '../parse/pdf';
 import type { ParsedStatement } from '../parse/types';
-import { Header, Toast, useAsync } from '../ui';
+import { Header, HelpLink, Toast, useAsync } from '../ui';
 
 interface Item {
   name: string;
@@ -64,7 +64,7 @@ export function Import() {
 
   return (
     <main>
-      <Header title="Import statement ⬆️" />
+      <Header title="Import statement ⬆️" action={<HelpLink section="import" />} />
       <label class="drop">
         <input type="file" accept="application/pdf,.pdf" multiple onChange={(e) => pick((e.target as HTMLInputElement).files)} />
         <span>{busy ? 'Tengah baca PDF…' : '📄 Pilih PDF statement (boleh banyak sekali)'}</span>
