@@ -70,6 +70,13 @@ export function usePref<T>(key: string, init: T): [T, (v: T) => void] {
   ];
 }
 
+/** "?" that opens the guide at the section for this screen. Same place on every screen. */
+export const HelpLink = ({ section }: { section: string }) => (
+  <a class="icon-btn help-link" href={`/panduan.html#${section}`} aria-label="Panduan utk skrin ni">
+    ?
+  </a>
+);
+
 export function Header(props: { title: string; back?: string; action?: ComponentChildren }) {
   return (
     <header class="top">

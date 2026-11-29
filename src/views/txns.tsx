@@ -3,7 +3,7 @@ import { addRule, setCategory } from '../actions';
 import { updateTxn, type Txn } from '../db';
 import { suggestCategory } from '../engine';
 import { rm } from '../money';
-import { CategoryPicker, Empty, Header, Money, Sheet, Toast, catLabel, shortDate, useData, type AllData } from '../ui';
+import { CategoryPicker, Empty, Header, HelpLink, Money, Sheet, Toast, catLabel, shortDate, useData, type AllData } from '../ui';
 
 const SOURCE: Record<Txn['catSource'], string> = { manual: 'kau set sendiri', transfer: 'auto: pindahan antara akaun kau', rule: 'auto: ikut keyword', '': '' };
 
@@ -33,7 +33,7 @@ export function Txns({ query }: { query: string }) {
 
   return (
     <main>
-      <Header title={title} back={query ? '/txns' : undefined} />
+      <Header title={title} back={query ? '/txns' : undefined} action={<HelpLink section="kategori" />} />
       <input class="search" type="search" placeholder="Cari… (TNB, Shopee, nota)" value={search} onInput={(e) => setSearch((e.target as HTMLInputElement).value)} />
       <p class="muted small">
         {rows.length} transaksi · jumlah {rm(sum)}

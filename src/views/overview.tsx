@@ -1,7 +1,7 @@
 import { BUCKET_LABEL } from '../db';
 import { rm } from '../money';
 import { byCategory, inPeriod, totals } from '../report';
-import { Empty, Header, Money, PeriodPicker, catLabel, monthName, nav, useData, usePref, yearsOf } from '../ui';
+import { Empty, Header, HelpLink, Money, PeriodPicker, catLabel, monthName, nav, useData, usePref, yearsOf } from '../ui';
 
 export function Overview() {
   const [d] = useData();
@@ -12,12 +12,13 @@ export function Overview() {
   if (!d.txns.length)
     return (
       <main>
-        <Header title="Duit Check 💸" />
+        <Header title="Duit Check 💸" action={<HelpLink section="mula" />} />
         <Empty>
           <p>Takde data lagi. Import statement PDF dulu (Maybank / AmBank).</p>
           <a class="btn primary" href="#/import">
             ⬆️ Import statement
           </a>
+          <a href="/panduan.html">📖 Baca panduan dulu</a>
         </Empty>
       </main>
     );
@@ -38,7 +39,7 @@ export function Overview() {
 
   return (
     <main>
-      <Header title="Duit lari mana 💸" />
+      <Header title="Duit lari mana 💸" action={<HelpLink section="overview" />} />
       <PeriodPicker years={years} year={y} month={month} onChange={(a, b) => (setYear(a), setMonth(b))} />
       <select class="block-select" value={acc} onChange={(e) => setAcc((e.target as HTMLSelectElement).value)} aria-label="Akaun">
         <option value="">Semua akaun</option>

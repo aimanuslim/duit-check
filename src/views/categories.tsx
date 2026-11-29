@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import { addRule, applyRules } from '../actions';
 import { BUCKETS, BUCKET_LABEL, TRANSFER_CATEGORY_ID, canDeduct, deleteCategory, deleteRule, saveCategory, type Bucket, type Category } from '../db';
-import { Header, Sheet, Toast, catLabel, useData } from '../ui';
+import { Header, HelpLink, Sheet, Toast, catLabel, useData } from '../ui';
 
 export function Categories() {
   const [d, reload] = useData();
@@ -18,9 +18,12 @@ export function Categories() {
         title="Kategori & rule"
         back="/more"
         action={
-          <button class="btn small primary" onClick={() => setEdit('new')}>
-            + Kategori
-          </button>
+          <>
+            <button class="btn small primary" onClick={() => setEdit('new')}>
+              + Kategori
+            </button>
+            <HelpLink section="kategori" />
+          </>
         }
       />
       {BUCKETS.map((b) => (

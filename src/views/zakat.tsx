@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks';
 import { getMeta, setMeta } from '../db';
 import { parseInput, rm } from '../money';
 import { DEFAULT_ZAKAT, byCategory, inPeriod, totals, zakatFor, type ZakatSettings } from '../report';
-import { Empty, Header, PeriodPicker, catLabel, monthName, useAsync, useData, usePref, yearsOf } from '../ui';
+import { Empty, Header, HelpLink, PeriodPicker, catLabel, monthName, useAsync, useData, usePref, yearsOf } from '../ui';
 
 export function Zakat() {
   const [d] = useData();
@@ -39,7 +39,7 @@ export function Zakat() {
 
   return (
     <main>
-      <Header title="Zakat pendapatan 🌙" />
+      <Header title="Zakat pendapatan 🌙" action={<HelpLink section="zakat" />} />
       <PeriodPicker years={years} year={y} month={month} onChange={(a, b) => (setYear(a), setMonth(b))} />
       <div class="seg" role="radiogroup" aria-label="Kaedah">
         {(['tolakan', 'tanpa'] as const).map((m) => (
