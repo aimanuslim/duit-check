@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'preact/hooks';
 import { addRule, setCategory } from '../actions';
-import { updateTxn, type Txn } from '../db';
+import { deleteTxns, isPending, updateTxn, type Txn } from '../db';
 import { suggestCategory } from '../engine';
 import { rm } from '../money';
 import { CategoryPicker, Empty, Header, HelpLink, Money, Sheet, Toast, catLabel, shortDate, useData, type AllData } from '../ui';
@@ -23,11 +23,12 @@ export function Txns({ query }: { query: string }) {
         (!q.get('m') || t.date.slice(5, 7) === q.get('m')) &&
         (!q.get('acc') || t.accountId === q.get('acc') || d.accMap.get(t.accountId)?.parentId === q.get('acc')) &&
         (!cat || (cat === 'none' ? !t.categoryId : t.categoryId === cat)) &&
+        (q.get('src') !== 'pending' || isPending(t)) &&
         (!s || `${t.description} ${t.merchant} ${t.note}`.toUpperCase().includes(s)),
     );
   }, [d, query, search]);
   if (!d) return null;
-  const title = cat ? (cat === 'none' ? '❓ Belum kategori' : catLabel(d.catMap.get(cat))) : 'Transaksi';
+  const title = q.get('src') === 'pending' ? '⏳ Sementara (dari alert)' : cat ? (cat === 'none' ? '❓ Belum kategori' : catLabel(d.catMap.get(cat))) : 'Transaksi';
   const sum = rows.reduce((s, t) => s + t.amountSen, 0);
   const cur = open ? d.txns.find((t) => t.id === open) : undefined;
 
@@ -45,7 +46,10 @@ export function Txns({ query }: { query: string }) {
         {rows.slice(0, 500).map((t) => (
           <li key={t.id} class="tap txn" onClick={() => setOpen(t.id)}>
             <div class="row between">
-              <strong class="ellipsis">{t.merchant || t.description}</strong>
+              <strong class="ellipsis">
+                {isPending(t) && <span title="Sementara: dari alert, tunggu statement">⏳ </span>}
+                {t.merchant || t.description}
+              </strong>
               <Money sen={t.amountSen} />
             </div>
             <div class="row between muted small">
@@ -130,6 +134,21 @@ function TxnSheet(props: { t: Txn; d: AllData; onClose: () => void; onDone: (msg
           <button class="btn ghost block" onClick={() => pick('')}>
             ↩️ Balik auto (ikut rule)
           </button>
+        )}
+        {isPending(t) && (
+          <>
+            <p class="small muted">⏳ Sementara (dari alert). Akan diganti auto bila statement bulan ni diimport.</p>
+            <button
+              class="btn danger-ghost block"
+              onClick={async () => {
+                if (!confirm('Buang transaksi sementara ni?')) return;
+                await deleteTxns([t.id]);
+                props.onDone('Transaksi sementara dibuang');
+              }}
+            >
+              Buang entri alert ni
+            </button>
+          </>
         )}
         {note !== t.note && (
           <button class="btn primary block" onClick={async () => (await updateTxn(t.id, { note: note.trim() }), props.onDone())}>

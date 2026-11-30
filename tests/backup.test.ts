@@ -1,8 +1,9 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { importStatement } from '../src/actions';
+import { importStatement, saveAlerts, setCategory, undoAlerts } from '../src/actions';
+import { parseAlerts } from '../src/alerts';
 import { buildBackupText, NeedsPassphrase, parseBackup, applyImport } from '../src/backup';
-import { deleteAll, exportAll, listTxns, saveCategory, seedIfEmpty, setMeta } from '../src/db';
+import { deleteAll, deleteStatement, exportAll, isPending, listAccounts, listCategories, listStatements, listTxns, saveCategory, seedIfEmpty, setMeta } from '../src/db';
 import { parseLines } from '../src/parse';
 import { ambankCardLines, maybankSavingsLines } from './fixtures';
 
@@ -64,6 +65,31 @@ describe('backup', () => {
     const c = await saveCategory({ name: 'X', emoji: '', bucket: 'pendapatan', zakatDeduct: true });
     expect(c.zakatDeduct).toBe(false);
     expect((await saveCategory({ name: 'Mak ayah', emoji: '', bucket: 'kehendak', zakatDeduct: true })).zakatDeduct).toBe(true);
+  });
+
+  it('alert entries are replaced by the matching statement row, keeping your category', async () => {
+    await importStatement(parseLines(maybankSavingsLines)); // creates the savings account
+    await deleteStatement((await listStatements())[0].id);
+    const alerts = parseAlerts('Maybank2u: FPX Payments\nSuccessful payment of RM100.00 to SYARIKAT AIR on 1 Oct 2026 10:00:00.', await listAccounts());
+    expect(alerts.items[0].accountId).toBe('maybank:savings:1234');
+    const ids = await saveAlerts(alerts.items);
+    expect(await saveAlerts(alerts.items)).toEqual([]); // same alert twice -> skipped
+    const keluarga = (await listCategories()).find((c) => c.name === 'Keluarga')!;
+    await setCategory(ids[0], keluarga.id);
+
+    const r = await importStatement(parseLines(maybankSavingsLines));
+    expect(r.matched).toBe(1);
+    const txns = await listTxns();
+    expect(txns.filter(isPending)).toHaveLength(0);
+    expect(txns.find((t) => t.amountSen === -10000)).toMatchObject({ categoryId: keluarga.id, catSource: 'manual' });
+  });
+
+  it('undo removes saved alerts', async () => {
+    await importStatement(parseLines(maybankSavingsLines));
+    const a = parseAlerts('Maybank2u: FPX Payments\nSuccessful payment of RM9.00 to KEDAI on 2 Nov 2026 10:00:00.', await listAccounts());
+    const ids = await saveAlerts(a.items);
+    await undoAlerts(ids);
+    expect((await listTxns()).filter(isPending)).toHaveLength(0);
   });
 
   it('rejects other apps', async () => {

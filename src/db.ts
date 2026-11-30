@@ -45,6 +45,10 @@ export interface Statement {
 /** manual beats transfer beats rule; '' = belum kategori */
 export type CatSource = 'manual' | 'transfer' | 'rule' | '';
 
+/** statementId of provisional txns typed in from bank alerts; replaced when the real statement is imported. */
+export const ALERT_STATEMENT = 'alert';
+export const isPending = (t: Pick<Txn, 'statementId'>) => t.statementId === ALERT_STATEMENT;
+
 export interface Txn {
   id: string;
   statementId: string;
@@ -253,6 +257,19 @@ export async function deleteStatement(id: string): Promise<void> {
 }
 
 // ---------- txns / accounts ----------
+
+/** Deletes txns and unpairs anything they were transfer-paired with. */
+export async function deleteTxns(ids: string[]): Promise<void> {
+  if (!ids.length) return;
+  const gone = new Set(ids);
+  const tx = (await db()).transaction('txns', 'readwrite');
+  for (const id of ids) await tx.store.delete(id);
+  const now = Date.now();
+  for (const t of await tx.store.getAll())
+    if (t.transferPairId && gone.has(t.transferPairId))
+      await tx.store.put({ ...t, transferPairId: null, ...(t.catSource === 'transfer' ? { categoryId: '', catSource: '' as const } : {}), updatedAt: now });
+  await tx.done;
+}
 
 export async function putTxns(txns: Txn[]): Promise<void> {
   if (!txns.length) return;
