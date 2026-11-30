@@ -2,11 +2,11 @@ name: Deploy Duit Check
 
 on:
   push:
-    branches: [main]
+    branches: [main, staging]
     paths-ignore: ['.claude/**', '**/*.md']
   workflow_dispatch:
 
-concurrency: deploy-duit-check
+concurrency: deploy-duit-check-${{ github.ref_name }}
 
 jobs:
   deploy:
@@ -25,4 +25,5 @@ jobs:
       - run: npm run build
       # First run only: create the Pages project (fails harmlessly once it exists).
       - run: npx wrangler pages project create duit-check --production-branch=main || true
-      - run: npx wrangler pages deploy dist --project-name=duit-check --branch=main
+      # main -> https://duit-check.pages.dev, staging -> https://staging.duit-check.pages.dev (separate storage)
+      - run: npx wrangler pages deploy dist --project-name=duit-check --branch=${{ github.ref_name }}

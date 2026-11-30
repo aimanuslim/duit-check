@@ -5,7 +5,8 @@ import { rm } from '../money';
 import { parseLines } from '../parse';
 import { PasswordNeeded, pdfToLines } from '../parse/pdf';
 import type { ParsedStatement } from '../parse/types';
-import { Header, HelpLink, Toast, useAsync } from '../ui';
+import { Header, HelpLink, Toast, useAsync, usePref } from '../ui';
+import { AlertImport } from './alerts';
 
 interface Item {
   name: string;
@@ -27,6 +28,24 @@ async function load(name: string, buf: ArrayBuffer, password?: string): Promise<
 }
 
 export function Import() {
+  const [tab, setTab] = usePref<'pdf' | 'alert'>('importTab', 'pdf');
+  return (
+    <main>
+      <Header title="Import ⬆️" action={<HelpLink section={tab === 'alert' ? 'alert' : 'import'} />} />
+      <div class="seg" role="tablist" aria-label="Jenis import">
+        <button role="tab" aria-selected={tab === 'pdf'} class={tab === 'pdf' ? 'on' : ''} onClick={() => setTab('pdf')}>
+          📄 Statement PDF
+        </button>
+        <button role="tab" aria-selected={tab === 'alert'} class={tab === 'alert' ? 'on' : ''} onClick={() => setTab('alert')}>
+          📋 Alert
+        </button>
+      </div>
+      {tab === 'pdf' ? <PdfImport /> : <AlertImport />}
+    </main>
+  );
+}
+
+function PdfImport() {
   const [items, setItems] = useState<Item[]>([]);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState('');
@@ -55,7 +74,7 @@ export function Import() {
     if (!it.parsed) return;
     try {
       const r = await importStatement(it.parsed);
-      update(i, { ...it, done: `✅ ${r.count} transaksi masuk, ${r.categorised} dah auto-kategori` });
+      update(i, { ...it, done: `✅ ${r.count} transaksi masuk, ${r.categorised} dah auto-kategori${r.matched ? `, ${r.matched} ⏳ alert diganti` : ''}` });
       reload();
     } catch (e) {
       update(i, { ...it, error: (e as Error).message });
@@ -63,8 +82,7 @@ export function Import() {
   };
 
   return (
-    <main>
-      <Header title="Import statement ⬆️" action={<HelpLink section="import" />} />
+    <>
       <label class="drop">
         <input type="file" accept="application/pdf,.pdf" multiple onChange={(e) => pick((e.target as HTMLInputElement).files)} />
         <span>{busy ? 'Tengah baca PDF…' : '📄 Pilih PDF statement (boleh banyak sekali)'}</span>
@@ -131,7 +149,7 @@ export function Import() {
         ))}
       </ul>
       {toast && <Toast text={toast} onDone={() => setToast('')} />}
-    </main>
+    </>
   );
 }
 
