@@ -75,6 +75,17 @@ export async function saveAlerts(items: AlertTxn[]): Promise<string[]> {
   return txns.map((t) => t.id);
 }
 
+/**
+ * Move a provisional (alert) txn to another account. Statement rows can't move: their account is what
+ * the bank printed, and moving one would break that statement's balance check.
+ */
+export async function moveAlertTxn(t: Txn, accountId: string): Promise<void> {
+  if (!isPending(t) || t.accountId === accountId) return;
+  // Drop any transfer pairing made for the old account; rules/pairing run again below.
+  await updateTxn(t.id, { accountId, ...(t.catSource === 'transfer' ? { categoryId: '', catSource: '' as const } : {}), transferPairId: null });
+  await applyRules();
+}
+
 export async function undoAlerts(ids: string[]): Promise<void> {
   await deleteTxns(ids);
 }

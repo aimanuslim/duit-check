@@ -278,7 +278,7 @@ export async function putTxns(txns: Txn[]): Promise<void> {
   await tx.done;
 }
 
-export async function updateTxn(id: string, patch: Partial<Pick<Txn, 'categoryId' | 'catSource' | 'note' | 'transferPairId'>>): Promise<void> {
+export async function updateTxn(id: string, patch: Partial<Pick<Txn, 'categoryId' | 'catSource' | 'note' | 'transferPairId' | 'accountId'>>): Promise<void> {
   const d = await db();
   const t = await d.get('txns', id);
   if (t) await d.put('txns', { ...t, ...patch, updatedAt: Date.now() });
