@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'preact/hooks';
-import { addRule, setCategory } from '../actions';
+import { addRule, moveAlertTxn, setCategory } from '../actions';
 import { deleteTxns, isPending, updateTxn, type Txn } from '../db';
 import { suggestCategory } from '../engine';
 import { rm } from '../money';
@@ -109,6 +109,26 @@ function TxnSheet(props: { t: Txn; d: AllData; onClose: () => void; onDone: (msg
         </div>
         <p class="desc">{t.description}</p>
         {t.balanceSen !== null && <p class="muted small">Baki lepas ni: {rm(t.balanceSen)}</p>}
+        {isPending(t) ? (
+          <label class="field">
+            <span>Akaun / kad</span>
+            <select
+              value={t.accountId}
+              onChange={async (e) => {
+                await moveAlertTxn(t, (e.target as HTMLSelectElement).value);
+                props.onDone('Akaun ditukar');
+              }}
+            >
+              {d.accounts.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          <p class="muted small">Akaun ikut statement bank — x boleh tukar (kalau tukar, semakan baki statement jadi salah).</p>
+        )}
         <p class="small">
           Sekarang: <b>{catLabel(d.catMap.get(t.categoryId))}</b> {t.catSource && <span class="muted">({SOURCE[t.catSource]})</span>}
         </p>

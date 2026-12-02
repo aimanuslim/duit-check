@@ -27,6 +27,7 @@
       <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10" /></symbol>
       <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3l10 18H2z" /><path d="M12 10v4M12 17.5v.01" /></symbol>
       <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0" /></symbol>
+      <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h13v4M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2z" /><path d="M16 14.5h.01" /></symbol>
       <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" /></symbol>
     </svg>
 
@@ -52,6 +53,7 @@
         <a href="#mula"><svg class="ic"><use href="#i-start" /></svg><span><b>Mula</b><small>Install & first run</small></span></a>
         <a href="#import"><svg class="ic"><use href="#i-upload" /></svg><span><b>Import</b><small>Masukkan statement PDF</small></span></a>
         <a href="#alert"><svg class="ic"><use href="#i-bell" /></svg><span><b>Alert (screenshot)</b><small>Masuk transaksi harian</small></span></a>
+        <a href="#cycle"><svg class="ic"><use href="#i-wallet" /></svg><span><b>Cycle & checklist</b><small>Berapa boleh belanja</small></span></a>
         <a href="#overview"><svg class="ic"><use href="#i-chart" /></svg><span><b>Overview</b><small>Faham nombor2 tu</small></span></a>
         <a href="#kategori"><svg class="ic"><use href="#i-tag" /></svg><span><b>Kategori & rule</b><small>Susun auto</small></span></a>
         <a href="#zakat"><svg class="ic"><use href="#i-moon" /></svg><span><b>Zakat</b><small>Dengan / tanpa tolakan</small></span></a>
@@ -89,8 +91,8 @@
           <dt>Overview</dt><dd>Ringkasan masuk, keperluan, kehendak, simpanan ikut tahun/bulan/akaun.</dd>
           <dt>Transaksi</dt><dd>Semua transaksi. Cari, tapis, tukar kategori.</dd>
           <dt>Import</dt><dd>Masukkan PDF statement & senarai statement yg dah masuk.</dd>
-          <dt>Zakat</dt><dd>Kiraan zakat pendapatan.</dd>
-          <dt>Lagi</dt><dd>Kategori & rule, Cari keyword, Akaun & kad, Backup & settings, panduan ni.</dd>
+          <dt>Cycle</dt><dd>Gaji ke gaji: cash sekarang, bil kad, komitmen, sampul bajet & berapa boleh belanja.</dd>
+          <dt>Lagi</dt><dd>Zakat, Checklist, Kategori & rule, Cari keyword, Akaun & kad, Backup & settings, panduan ni.</dd>
         </dl>
       </section>
 
@@ -162,6 +164,50 @@
           <li>Dikira terus dalam Overview & Zakat, dan rule kategori jalan macam biasa.</li>
           <li>Bila statement PDF bulan tu diimport, setiap ⏳ dipadankan dengan baris statement (akaun sama, amaun sama, ±3 hari) dan <b>diganti</b>. Kategori yg kau set sendiri & nota kekal.</li>
           <li>⏳ yg x jumpa padanan kekal dalam senarai — semak kat <b>Transaksi</b> (ikon ⏳), buang kalau salah (cth OCR silap baca amaun).</li>
+        </ul>
+      </section>
+
+      <section id="cycle" class="doc" data-search>
+        <h2><svg class="ic"><use href="#i-wallet" /></svg>Cycle gaji & spending power</h2>
+        <p>Satu cycle = <b>gaji ke gaji</b>. Tarikh gaji x tetap? Takpe — cycle mula bila <b>kau</b> tekan mula (app cadang bila nampak transaksi kategori Gaji).</p>
+        <h3>Mula cycle</h3>
+        <ol>
+          <li>Tab <b>Cycle</b> → <b>Gaji dah masuk — mula cycle</b>.</li>
+          <li>Isi tarikh gaji, amaun gaji (optional) dan <b>baki akaun simpanan/semasa sekarang</b> (semak MAE). App bagi anggaran dari statement + alert.</li>
+          <li>Sampul bajet dibawa dari cycle lepas; checklist mula kosong.</li>
+        </ol>
+        <h3>Macam mana "Boleh belanja bebas" dikira</h3>
+        <div class="formula" aria-label="Formula spending power">
+          <div><small>Cash sekarang</small><b>Cash</b></div>
+          <span aria-hidden="true">−</span>
+          <div><small>Belanja kad</small><b>Bil depan</b></div>
+          <span aria-hidden="true">−</span>
+          <div><small>Belum tick</small><b>Komitmen</b></div>
+          <span aria-hidden="true">−</span>
+          <div><small>Belum guna</small><b>Sampul</b></div>
+          <span aria-hidden="true">=</span>
+          <div class="hl"><small>Spending power</small><b>Bebas</b></div>
+        </div>
+        <dl class="defs">
+          <dt>Cash sekarang</dt><dd>Baki sebenar terakhir yg kau isi + semua transaksi akaun simpanan/semasa lepas tu (statement, alert, manual) − komitmen yg dah tick tapi transaksinya belum masuk.</dd>
+          <dt>Bil kad cycle depan</dt><dd>Semua belanja kad <b>selepas statement</b> yg kau bayar cycle ni. Bayar kad x dikira belanja.</dd>
+          <dt>Komitmen belum bayar</dt><dd>Item checklist yg belum tick.</dd>
+          <dt>Baki sampul</dt><dd>Duit yg dah dikhaskan dlm sampul (cth Makan RM800 − dah guna RM300 = RM500) tapi belum dibelanja.</dd>
+          <dt>Boleh belanja bebas</dt><dd>Kalau x belanja apa2 lagi, ni yg tinggal bawa ke cycle depan. Belanja luar sampul (cth hadiah) terus potong nombor ni.</dd>
+        </dl>
+        <h3>Harian</h3>
+        <ul>
+          <li><b>+ Belanja</b> — amaun, akaun/kad, kategori (optional). Masuk sebagai ⏳; statement nanti ganti auto.</li>
+          <li><b>+ Duit masuk</b> — duit masuk luar jangka (duit balik, side income).</li>
+          <li>Alert screenshot (tab Import → Alert) pun terus masuk kiraan.</li>
+          <li><b>Set baki</b> bila2 kalau nombor app lari dari baki sebenar — app tunjuk beza & kira semula dari situ.</li>
+        </ul>
+        <h3 id="checklist">Checklist komitmen</h3>
+        <ul>
+          <li>Lagi → <b>Checklist komitmen</b> (atau tap baris komitmen dlm Cycle). Tambah sewa, PTPTN, ASB, takaful, duit mak ayah — amaun, bayar dari akaun mana, kategori.</li>
+          <li><b>Bil kad</b> muncul auto ikut statement kad terakhir sebelum cycle mula (amaun dari statement).</li>
+          <li>Lepas buat transfer, <b>tick</b>. Cash ditolak terus. Bila transaksi sebenar masuk (alert/statement) dgn amaun sama, app tanda "nampak dlm transaksi" dan x tolak 2 kali.</li>
+          <li>Komitmen yg dibayar guna kad → masuk bil kad cycle depan, bukan cash.</li>
         </ul>
       </section>
 

@@ -1,6 +1,8 @@
 import { Header } from '../ui';
 
 const LINKS = [
+  ['#/zakat', '🌙', 'Zakat', 'Kira zakat pendapatan setahun / sebulan'],
+  ['#/checklist', '✅', 'Checklist komitmen', 'Tick bila dah bayar setiap cycle'],
   ['#/categories', '🏷️', 'Kategori & rule', 'Buat kategori sendiri, set mana satu keperluan'],
   ['#/keywords', '🔎', 'Cari keyword', 'Pilih merchant dari data kau, terus jadikan rule'],
   ['#/accounts', '🏦', 'Akaun & kad', 'Rename, link kad supplementary'],

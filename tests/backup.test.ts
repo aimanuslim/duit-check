@@ -1,9 +1,9 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { importStatement, saveAlerts, setCategory, undoAlerts } from '../src/actions';
+import { importStatement, moveAlertTxn, saveAlerts, setCategory, startCycle, tickItem, undoAlerts } from '../src/actions';
 import { parseAlerts } from '../src/alerts';
 import { buildBackupText, NeedsPassphrase, parseBackup, applyImport } from '../src/backup';
-import { deleteAll, deleteStatement, exportAll, isPending, listAccounts, listCategories, listStatements, listTxns, saveCategory, seedIfEmpty, setMeta } from '../src/db';
+import { deleteAll, deleteStatement, listCycles, saveCommitment, exportAll, isPending, listAccounts, listCategories, listStatements, listTxns, saveCategory, seedIfEmpty, setMeta } from '../src/db';
 import { parseLines } from '../src/parse';
 import { ambankCardLines, maybankSavingsLines } from './fixtures';
 
@@ -17,6 +17,10 @@ describe('backup', () => {
     await importStatement(parseLines(maybankSavingsLines));
     await importStatement(parseLines(ambankCardLines));
     await setMeta('zakat', { method: 'tolakan', nisab: { '2026': 2_500_000 } });
+    const sewa = await saveCommitment({ name: 'Sewa', amountSen: 150_000, categoryId: '', accountId: 'maybank:savings:1234' });
+    const c = await startCycle({ startDate: '2026-10-23', salarySen: 500_000, cashSen: 565_000 });
+    await tickItem(c, sewa.id, 150_000);
+    expect((await listCycles())[0].ticks).toHaveLength(1);
     const before = await exportAll();
     const text = await buildBackupText();
     await deleteAll();
@@ -82,6 +86,19 @@ describe('backup', () => {
     const txns = await listTxns();
     expect(txns.filter(isPending)).toHaveLength(0);
     expect(txns.find((t) => t.amountSen === -10000)).toMatchObject({ categoryId: keluarga.id, catSource: 'manual' });
+  });
+
+  it('an alert txn can move to another account; a statement txn cannot', async () => {
+    await importStatement(parseLines(maybankSavingsLines));
+    await importStatement(parseLines(ambankCardLines));
+    const a = parseAlerts('Maybank2u: FPX Payments\nSuccessful payment of RM9.00 to KEDAI on 2 Nov 2026 10:00:00.', await listAccounts());
+    const [id] = await saveAlerts(a.items);
+    const before = (await listTxns()).find((t) => t.id === id)!;
+    await moveAlertTxn(before, 'ambank:credit_card:1111');
+    expect((await listTxns()).find((t) => t.id === id)!.accountId).toBe('ambank:credit_card:1111');
+    const real = (await listTxns()).find((t) => !isPending(t))!;
+    await moveAlertTxn(real, 'ambank:credit_card:1111');
+    expect((await listTxns()).find((t) => t.id === real.id)!.accountId).toBe(real.accountId);
   });
 
   it('undo removes saved alerts', async () => {

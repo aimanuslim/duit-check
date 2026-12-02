@@ -1,5 +1,5 @@
 // Use-cases that combine storage + pure logic. Views call these.
-import { ALERT_STATEMENT, addStatement, deleteTxns, getStatement, isPending, listAccounts, listRules, listTxns, putTxns, saveRule, updateTxn, type Txn } from './db';
+import { ALERT_STATEMENT, addStatement, deleteTxns, getStatement, isPending, listAccounts, listCycles, listRules, listTxns, putCycle, putTxns, saveRule, uid, updateTxn, type Cycle, type Txn } from './db';
 import type { AlertTxn } from './alerts';
 import { matchPending, recategorize } from './engine';
 import { statementKey } from './parse';
@@ -75,6 +75,17 @@ export async function saveAlerts(items: AlertTxn[]): Promise<string[]> {
   return txns.map((t) => t.id);
 }
 
+/**
+ * Move a provisional (alert) txn to another account. Statement rows can't move: their account is what
+ * the bank printed, and moving one would break that statement's balance check.
+ */
+export async function moveAlertTxn(t: Txn, accountId: string): Promise<void> {
+  if (!isPending(t) || t.accountId === accountId) return;
+  // Drop any transfer pairing made for the old account; rules/pairing run again below.
+  await updateTxn(t.id, { accountId, ...(t.catSource === 'transfer' ? { categoryId: '', catSource: '' as const } : {}), transferPairId: null });
+  await applyRules();
+}
+
 export async function undoAlerts(ids: string[]): Promise<void> {
   await deleteTxns(ids);
 }
@@ -89,4 +100,72 @@ export async function setCategory(txnId: string, categoryId: string): Promise<vo
 export async function addRule(keyword: string, categoryId: string): Promise<number> {
   await saveRule({ keyword, categoryId });
   return applyRules();
+}
+
+// ---------- cycle ----------
+
+export const todayIso = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+/** New gaji cycle. Envelopes carry over from the previous cycle; checklist ticks start empty. */
+export async function startCycle(input: { startDate: string; salarySen: number; cashSen: number }): Promise<Cycle> {
+  const prev = (await listCycles()).at(-1);
+  const now = Date.now();
+  const c: Cycle = {
+    id: uid(),
+    startDate: input.startDate,
+    salarySen: input.salarySen,
+    anchors: [{ at: now, date: todayIso(), cashSen: input.cashSen }],
+    ticks: [],
+    envelopes: prev?.envelopes.map((e) => ({ ...e })) ?? [],
+    createdAt: now,
+    updatedAt: now,
+  };
+  await putCycle(c);
+  return c;
+}
+
+/** Tick (amountSen) or untick (null) a checklist item. */
+export async function tickItem(c: Cycle, itemId: string, amountSen: number | null): Promise<void> {
+  const ticks = c.ticks.filter((t) => t.itemId !== itemId);
+  if (amountSen !== null) ticks.push({ itemId, amountSen, at: Date.now() });
+  await putCycle({ ...c, ticks });
+}
+
+/** "Set baki sebenar": your real balance now; everything is counted from here. */
+export async function setCash(c: Cycle, cashSen: number): Promise<void> {
+  await putCycle({ ...c, anchors: [...c.anchors, { at: Date.now(), date: todayIso(), cashSen }] });
+}
+
+export async function setEnvelope(c: Cycle, categoryId: string, budgetSen: number | null): Promise<void> {
+  const envelopes = c.envelopes.filter((e) => e.categoryId !== categoryId);
+  if (budgetSen !== null && budgetSen > 0) envelopes.push({ categoryId, budgetSen });
+  await putCycle({ ...c, envelopes });
+}
+
+/** Quick-add a spend (negative) or money in (positive) as a provisional txn; the statement replaces it later. */
+export async function quickAdd(input: { amountSen: number; categoryId: string; accountId: string; date: string; merchant: string }): Promise<string> {
+  const now = Date.now();
+  const merchant = input.merchant.trim().toUpperCase() || (input.amountSen > 0 ? 'DUIT MASUK' : 'BELANJA');
+  const t: Txn = {
+    id: `${ALERT_STATEMENT}:manual:${uid()}`,
+    statementId: ALERT_STATEMENT,
+    accountId: input.accountId,
+    date: input.date,
+    description: `${merchant} (manual)`,
+    merchant,
+    amountSen: input.amountSen,
+    balanceSen: null,
+    categoryId: input.categoryId,
+    catSource: input.categoryId ? 'manual' : '',
+    transferPairId: null,
+    note: '',
+    createdAt: now,
+    updatedAt: now,
+  };
+  await putTxns([t]);
+  if (!input.categoryId) await applyRules();
+  return t.id;
 }

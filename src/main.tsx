@@ -6,6 +6,8 @@ import { getMeta, seedIfEmpty, setMeta } from './db';
 import { useRoute } from './ui';
 import { Accounts } from './views/accounts';
 import { Categories } from './views/categories';
+import { Checklist } from './views/checklist';
+import { CyclePage } from './views/cycle';
 import { Import } from './views/import';
 import { Keywords } from './views/keywords';
 import { More } from './views/more';
@@ -26,6 +28,10 @@ function View({ path, query }: { path: string; query: string }) {
       return <Import />;
     case '/zakat':
       return <Zakat />;
+    case '/cycle':
+      return <CyclePage />;
+    case '/checklist':
+      return <Checklist />;
     case '/more':
       return <More />;
     case '/categories':
@@ -43,10 +49,11 @@ function View({ path, query }: { path: string; query: string }) {
 
 const TABS = [
   { path: '/', label: 'Overview', icon: '📊', match: ['/'] },
+  // Max 5 tabs (ui-ux-pro-max bottom-nav-limit): daily Cycle gets a tab, yearly Zakat moves under Lagi.
+  { path: '/cycle', label: 'Cycle', icon: '💸', match: ['/cycle', '/checklist'] },
   { path: '/txns', label: 'Transaksi', icon: '📜', match: ['/txns'] },
   { path: '/import', label: 'Import', icon: '⬆️', match: ['/import'] },
-  { path: '/zakat', label: 'Zakat', icon: '🌙', match: ['/zakat'] },
-  { path: '/more', label: 'Lagi', icon: '☰', match: ['/more', '/categories', '/keywords', '/accounts', '/settings'] },
+  { path: '/more', label: 'Lagi', icon: '☰', match: ['/more', '/categories', '/keywords', '/accounts', '/settings', '/zakat'] },
 ];
 
 function App() {
