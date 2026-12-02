@@ -26,6 +26,8 @@ interface RawFile {
 const backupMigrations: Array<(data: any) => any> = [
   // v1 -> v2: zakatDeduct per category
   (d) => (isObj(d) && Array.isArray(d.categories) ? { ...d, categories: d.categories.map((c: any) => ({ ...c, zakatDeduct: c?.bucket === 'keperluan' })) } : d),
+  // v2 -> v3: cycles + commitments
+  (d) => (isObj(d) ? { ...d, commitments: d.commitments ?? [], cycles: d.cycles ?? [] } : d),
 ];
 
 export class BackupError extends Error {}
@@ -53,7 +55,7 @@ function check(cond: boolean, what: string): asserts cond {
 
 function validate(d: unknown): Data {
   check(isObj(d), 'data takde');
-  const lists = ['accounts', 'statements', 'txns', 'categories', 'rules'] as const;
+  const lists = ['accounts', 'statements', 'txns', 'categories', 'rules', 'commitments', 'cycles'] as const;
   for (const k of lists) check(Array.isArray(d[k]), `${k} takde`);
   const base = (r: unknown): r is Record<string, any> => isObj(r) && isStr(r.id) && isNum(r.updatedAt);
   d.accounts.forEach((a: unknown, i: number) => check(base(a) && isStr(a.name) && isStr(a.kind), `akaun #${i}`));
@@ -61,6 +63,8 @@ function validate(d: unknown): Data {
   d.txns.forEach((t: unknown, i: number) => check(base(t) && isStr(t.accountId) && isStr(t.date) && Number.isInteger(t.amountSen) && isStr(t.categoryId) && isStr(t.description), `transaksi #${i}`));
   d.categories.forEach((c: unknown, i: number) => check(base(c) && isStr(c.name) && BUCKETS.includes(c.bucket) && typeof c.zakatDeduct === 'boolean', `kategori #${i}`));
   d.rules.forEach((r: unknown, i: number) => check(base(r) && isStr(r.keyword) && isStr(r.categoryId), `rule #${i}`));
+  d.commitments.forEach((c: unknown, i: number) => check(base(c) && isStr(c.name) && Number.isInteger(c.amountSen) && isStr(c.accountId), `komitmen #${i}`));
+  d.cycles.forEach((c: unknown, i: number) => check(base(c) && isStr(c.startDate) && Array.isArray(c.anchors) && Array.isArray(c.ticks) && Array.isArray(c.envelopes), `cycle #${i}`));
   return d as Data;
 }
 
@@ -90,7 +94,7 @@ export async function parseBackup(text: string, pass = ''): Promise<BackupFile> 
   return { app: APP_SLUG, schemaVersion: SCHEMA_VERSION, exportedAt: isStr(raw.exportedAt) ? raw.exportedAt : '', data: validate(data) };
 }
 
-export const summarize = (d: Data) => `${d.txns.length} transaksi, ${d.statements.length} statement, ${d.accounts.length} akaun, ${d.categories.length} kategori, ${d.rules.length} rule`;
+export const summarize = (d: Data) => `${d.txns.length} transaksi, ${d.statements.length} statement, ${d.accounts.length} akaun, ${d.categories.length} kategori, ${d.rules.length} rule, ${d.commitments.length} komitmen, ${d.cycles.length} cycle`;
 
 export const applyImport = (f: BackupFile, mode: 'replace' | 'merge') => importAll(f.data, mode);
 

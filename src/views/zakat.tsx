@@ -39,7 +39,7 @@ export function Zakat() {
 
   return (
     <main>
-      <Header title="Zakat pendapatan 🌙" action={<HelpLink section="zakat" />} />
+      <Header title="Zakat pendapatan 🌙" back="/more" action={<HelpLink section="zakat" />} />
       <PeriodPicker years={years} year={y} month={month} onChange={(a, b) => (setYear(a), setMonth(b))} />
       <div class="seg" role="radiogroup" aria-label="Kaedah">
         {(['tolakan', 'tanpa'] as const).map((m) => (

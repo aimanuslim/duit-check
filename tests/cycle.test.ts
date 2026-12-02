@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest';
+import { cycleState, estimateCash, salaryHint } from '../src/cycle';
+import { ALERT_STATEMENT, TRANSFER_CATEGORY_ID, type Account, type Category, type Commitment, type Cycle, type Statement, type Txn } from '../src/db';
+
+const acc = (id: string, kind: Account['kind']): Account => ({ id, bank: 'maybank', kind, name: id, product: id, last4: '0000', holderRole: 'P', parentId: null, createdAt: 0, updatedAt: 0 });
+const accounts = [acc('sav', 'savings'), acc('visa', 'credit_card'), acc('amex', 'credit_card')];
+const cat = (id: string, bucket: Category['bucket'], name = id): Category => ({ id, name, emoji: '', bucket, zakatDeduct: false, order: 0, createdAt: 0, updatedAt: 0 });
+const cats = new Map([cat('makan', 'keperluan'), cat('sewa', 'keperluan'), cat('gaji', 'pendapatan', 'Gaji'), cat(TRANSFER_CATEGORY_ID, 'pindahan')].map((c) => [c.id, c]));
+const stmt = (id: string, date: string, accountIds: string[], closings?: Record<string, number>): Statement => ({ id, parserId: 'x', label: id, statementDate: date, accountIds, txnCount: 0, reconciled: true, importedAt: 0, createdAt: 0, updatedAt: 0, closings });
+let n = 0;
+const tx = (p: Partial<Txn>): Txn => ({ id: `t${n++}`, statementId: 's', accountId: 'sav', date: '2026-12-01', description: '', merchant: '', amountSen: 0, balanceSen: null, categoryId: '', catSource: '', transferPairId: null, note: '', createdAt: 0, updatedAt: 0, ...p });
+const com = (id: string, amountSen: number, accountId: string): Commitment => ({ id, name: id, amountSen, categoryId: 'sewa', accountId, order: 0, createdAt: 0, updatedAt: 0 });
+
+const statements = [stmt('card-nov', '2026-11-28', ['visa', 'amex'], { visa: 300_000, amex: 0 })];
+const commitments = [com('sewa', 150_000, 'sav'), com('netflix', 5_000, 'visa')];
+const cycle: Cycle = {
+  id: 'c1',
+  startDate: '2026-12-21',
+  salarySen: 1_000_000,
+  anchors: [{ at: 1000, date: '2026-12-21', cashSen: 1_000_000 }],
+  ticks: [
+    { itemId: 'bill:visa', amountSen: 300_000, at: 2000 },
+    { itemId: 'sewa', amountSen: 150_000, at: 2000 }, // paid, but no txn for it yet
+  ],
+  envelopes: [{ categoryId: 'makan', budgetSen: 80_000 }],
+  createdAt: 0,
+  updatedAt: 0,
+};
+const txns = [
+  tx({ statementId: ALERT_STATEMENT, date: '2026-12-22', amountSen: -2_000, categoryId: 'makan' }), // cash spend
+  tx({ date: '2026-12-23', amountSen: -300_000, categoryId: TRANSFER_CATEGORY_ID }), // paid the visa bill
+  tx({ accountId: 'visa', date: '2026-12-23', amountSen: 300_000, categoryId: TRANSFER_CATEGORY_ID }), // card side of it
+  tx({ accountId: 'visa', date: '2026-12-01', amountSen: -5_000, categoryId: 'makan' }), // after last statement -> next bill
+  tx({ accountId: 'visa', date: '2026-11-20', amountSen: -3_000 }), // on the bill already being paid
+  tx({ date: '2026-12-20', amountSen: -999 }), // before the cash anchor
+];
+
+describe('cycleState', () => {
+  const s = cycleState(cycle, txns, accounts, statements, commitments, cats);
+  it('builds the checklist: commitments + one bill per card that owes something', () => {
+    expect(s.items.map((i) => [i.id, i.amountSen, !!i.tick, i.matchedTxnId !== null])).toEqual([
+      ['sewa', 150_000, true, false],
+      ['netflix', 5_000, false, false],
+      ['bill:visa', 300_000, true, true],
+    ]);
+  });
+  it('cash = anchor + cash txns after it - ticked items with no txn yet (no double count)', () => {
+    expect(s.cashSen).toBe(1_000_000 - 2_000 - 300_000 - 150_000);
+  });
+  it('next card bill = card spend after the statement being paid, excluding card payments', () => {
+    expect(s.nextBillSen).toBe(5_000);
+  });
+  it('envelopes and spending power', () => {
+    expect(s.envelopes[0]).toMatchObject({ spentSen: 2_000, leftSen: 78_000 }); // card food on 1 Dec was before this cycle
+    expect(s.unpaidSen).toBe(5_000);
+    expect(s.freeSen).toBe(548_000 - 5_000 - 5_000 - 78_000);
+  });
+  it('card food inside the cycle counts in the envelope too', () => {
+    const more = [...txns, tx({ accountId: 'visa', date: '2026-12-22', amountSen: -4_000, categoryId: 'makan' })];
+    const s2 = cycleState(cycle, more, accounts, statements, commitments, cats);
+    expect(s2.envelopes[0].spentSen).toBe(6_000);
+    expect(s2.nextBillSen).toBe(9_000);
+    expect(s2.cashSen).toBe(548_000); // card spend doesn't touch cash
+  });
+  it('setting the real balance later resets the base', () => {
+    const later = { ...cycle, anchors: [...cycle.anchors, { at: 9000, date: '2026-12-24', cashSen: 500_000 }] };
+    expect(cycleState(later, txns, accounts, statements, commitments, cats).cashSen).toBe(500_000);
+  });
+  it('once the sewa transfer shows up, the tick stops being deducted on its own', () => {
+    const paid = [...txns, tx({ statementId: ALERT_STATEMENT, date: '2026-12-22', amountSen: -150_000, createdAt: 3000 })];
+    expect(cycleState(cycle, paid, accounts, statements, commitments, cats).cashSen).toBe(548_000);
+  });
+});
+
+describe('helpers', () => {
+  it('estimates cash from the last running balance plus later alerts', () => {
+    const t = [tx({ date: '2026-11-30', amountSen: -100, balanceSen: 50_000 }), tx({ statementId: ALERT_STATEMENT, date: '2026-12-02', amountSen: -2_000 })];
+    expect(estimateCash(t, accounts)).toBe(48_000);
+  });
+  it('suggests a new cycle from a recent Gaji txn', () => {
+    const g = tx({ date: '2026-12-21', amountSen: 1_000_000, categoryId: 'gaji' });
+    expect(salaryHint([g], cats, '2026-12-22')?.id).toBe(g.id);
+    expect(salaryHint([g], cats, '2027-01-30')).toBeNull();
+  });
+});

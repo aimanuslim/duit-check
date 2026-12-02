@@ -60,6 +60,28 @@ export function recategorize(txns: Txn[], accounts: Account[], rules: Rule[], no
   return changed;
 }
 
+/**
+ * Match provisional (alert) txns to real statement txns: same account, same amount, within 3 days.
+ * Closest date wins; each side used once. Returns pendingId -> statement txn id.
+ */
+export function matchPending(pending: Txn[], real: Txn[]): Map<string, string> {
+  const used = new Set<string>();
+  const out = new Map<string, string>();
+  const sorted = [...pending].sort((a, b) => a.date.localeCompare(b.date));
+  for (const p of sorted) {
+    let best: Txn | undefined;
+    for (const r of real) {
+      if (used.has(r.id) || r.accountId !== p.accountId || r.amountSen !== p.amountSen || days(r.date, p.date) > 3) continue;
+      if (!best || days(r.date, p.date) < days(best.date, p.date)) best = r;
+    }
+    if (best) {
+      used.add(best.id);
+      out.set(p.id, best.id);
+    }
+  }
+  return out;
+}
+
 /** Most common category among your hand-picked txns with the same merchant. */
 export function suggestCategory(t: Txn, txns: Txn[]): { categoryId: string; count: number } | null {
   const counts = new Map<string, number>();
