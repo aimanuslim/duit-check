@@ -3,7 +3,7 @@ import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction, type St
 import type { AccountKind, Bank, ParsedStatement } from './parse/types';
 
 export const DB_NAME = 'duit-check';
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 /** How a category counts. Zakat (dengan tolakan) = pendapatan - keperluan. */
 export type Bucket = 'keperluan' | 'kehendak' | 'simpanan' | 'pendapatan' | 'pindahan';
@@ -38,6 +38,8 @@ export interface Statement {
   txnCount: number;
   reconciled: boolean;
   importedAt: number;
+  /** closing balance per account (cards: amount owed). Missing on statements imported before v3. */
+  closings?: Record<string, number>;
   createdAt: number;
   updatedAt: number;
 }
@@ -87,12 +89,56 @@ export interface Rule {
   updatedAt: number;
 }
 
+/** A recurring thing you pay every cycle (sewa, PTPTN, ASB…). Ticked per cycle in the checklist. */
+export interface Commitment {
+  id: string;
+  name: string;
+  amountSen: number; // positive
+  categoryId: string;
+  /** account it's paid from: a savings/current account (cash) or a credit card (adds to card bill) */
+  accountId: string;
+  order: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface CashAnchor {
+  at: number; // when you set it
+  date: string; // YYYY-MM-DD
+  cashSen: number; // your real bank balance at that moment
+}
+
+export interface Tick {
+  itemId: string; // commitment id or "bill:<accountId>"
+  amountSen: number;
+  at: number;
+}
+
+export interface Envelope {
+  categoryId: string;
+  budgetSen: number;
+}
+
+/** Gaji ke gaji. The newest cycle is the current one. */
+export interface Cycle {
+  id: string;
+  startDate: string;
+  salarySen: number;
+  anchors: CashAnchor[]; // latest wins
+  ticks: Tick[];
+  envelopes: Envelope[];
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface UserData {
   accounts: Account[];
   statements: Statement[];
   txns: Txn[];
   categories: Category[];
   rules: Rule[];
+  commitments: Commitment[];
+  cycles: Cycle[];
 }
 
 interface Schema extends DBSchema {
@@ -101,6 +147,8 @@ interface Schema extends DBSchema {
   txns: { key: string; value: Txn; indexes: { byStatement: string } };
   categories: { key: string; value: Category };
   rules: { key: string; value: Rule };
+  commitments: { key: string; value: Commitment };
+  cycles: { key: string; value: Cycle };
   meta: { key: string; value: { key: string; value: unknown } };
 }
 
@@ -123,6 +171,11 @@ const migrations: Array<(db: IDBPDatabase<Schema>, tx: UpgradeTx) => void | Prom
   async (_db, tx) => {
     const store = tx.objectStore('categories');
     for (const c of await store.getAll()) await store.put({ ...c, zakatDeduct: c.bucket === 'keperluan' });
+  },
+  // v2 -> v3: budget cycles + commitment checklist
+  (db) => {
+    db.createObjectStore('commitments', { keyPath: 'id' });
+    db.createObjectStore('cycles', { keyPath: 'id' });
   },
 ];
 
@@ -216,6 +269,7 @@ export async function addStatement(id: string, s: ParsedStatement): Promise<Txn[
     accountIds: s.accounts.map((a) => a.key),
     txnCount: s.txns.length,
     reconciled: s.checks.every((c) => c.ok),
+    closings: Object.fromEntries(s.accounts.map((a) => [a.key, a.closingSen])),
     importedAt: now,
     createdAt: now,
     updatedAt: now,
@@ -330,6 +384,26 @@ export async function saveRule(input: Pick<Rule, 'keyword' | 'categoryId'> & { i
 
 export const deleteRule = async (id: string) => (await db()).delete('rules', id);
 
+// ---------- cycles / commitments ----------
+
+export const listCommitments = async () => ((await db()).getAll('commitments')).then((c) => c.sort((a, b) => a.order - b.order));
+export const listCycles = async () => ((await db()).getAll('cycles')).then((c) => c.sort((a, b) => a.startDate.localeCompare(b.startDate) || a.createdAt - b.createdAt));
+export const putCycle = async (c: Cycle) => (await db()).put('cycles', { ...c, updatedAt: Date.now() });
+export const deleteCommitment = async (id: string) => (await db()).delete('commitments', id);
+
+export async function saveCommitment(input: Pick<Commitment, 'name' | 'amountSen' | 'categoryId' | 'accountId'> & { id?: string }): Promise<Commitment> {
+  const name = input.name.trim();
+  if (!name) throw new Error('Nama kena isi');
+  if (!(input.amountSen > 0)) throw new Error('Amaun kena lebih dari 0');
+  const d = await db();
+  const now = Date.now();
+  const existing = input.id ? await d.get('commitments', input.id) : undefined;
+  const order = existing?.order ?? (await d.getAll('commitments')).reduce((m, c) => Math.max(m, c.order + 1), 0);
+  const c: Commitment = { id: existing?.id ?? uid(), name, amountSen: input.amountSen, categoryId: input.categoryId, accountId: input.accountId, order, createdAt: existing?.createdAt ?? now, updatedAt: now };
+  await d.put('commitments', c);
+  return c;
+}
+
 // ---------- meta ----------
 
 export async function getMeta<T>(key: string): Promise<T | undefined> {
@@ -342,19 +416,19 @@ export async function setMeta(key: string, value: unknown): Promise<void> {
 
 // ---------- bulk (backup) ----------
 
-const STORES = ['accounts', 'statements', 'txns', 'categories', 'rules'] as const;
+const STORES = ['accounts', 'statements', 'txns', 'categories', 'rules', 'commitments', 'cycles'] as const;
 /** Settings that travel with a backup. */
 const META_KEYS = ['zakat'];
 
 export async function exportAll(): Promise<UserData & { meta: Record<string, unknown> }> {
   const d = await db();
-  const [accounts, statements, txns, categories, rules] = await Promise.all(STORES.map((s) => d.getAll(s)));
+  const [accounts, statements, txns, categories, rules, commitments, cycles] = await Promise.all(STORES.map((s) => d.getAll(s)));
   const meta: Record<string, unknown> = {};
   for (const k of META_KEYS) {
     const v = await getMeta(k);
     if (v !== undefined) meta[k] = v;
   }
-  return { accounts, statements, txns, categories, rules, meta } as UserData & { meta: Record<string, unknown> };
+  return { accounts, statements, txns, categories, rules, commitments, cycles, meta } as UserData & { meta: Record<string, unknown> };
 }
 
 /** replace: wipe then write. merge: by id, newer updatedAt wins. One transaction. */

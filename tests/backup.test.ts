@@ -1,9 +1,9 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { importStatement, moveAlertTxn, saveAlerts, setCategory, undoAlerts } from '../src/actions';
+import { importStatement, moveAlertTxn, saveAlerts, setCategory, startCycle, tickItem, undoAlerts } from '../src/actions';
 import { parseAlerts } from '../src/alerts';
 import { buildBackupText, NeedsPassphrase, parseBackup, applyImport } from '../src/backup';
-import { deleteAll, deleteStatement, exportAll, isPending, listAccounts, listCategories, listStatements, listTxns, saveCategory, seedIfEmpty, setMeta } from '../src/db';
+import { deleteAll, deleteStatement, listCycles, saveCommitment, exportAll, isPending, listAccounts, listCategories, listStatements, listTxns, saveCategory, seedIfEmpty, setMeta } from '../src/db';
 import { parseLines } from '../src/parse';
 import { ambankCardLines, maybankSavingsLines } from './fixtures';
 
@@ -17,6 +17,10 @@ describe('backup', () => {
     await importStatement(parseLines(maybankSavingsLines));
     await importStatement(parseLines(ambankCardLines));
     await setMeta('zakat', { method: 'tolakan', nisab: { '2026': 2_500_000 } });
+    const sewa = await saveCommitment({ name: 'Sewa', amountSen: 150_000, categoryId: '', accountId: 'maybank:savings:1234' });
+    const c = await startCycle({ startDate: '2026-10-23', salarySen: 500_000, cashSen: 565_000 });
+    await tickItem(c, sewa.id, 150_000);
+    expect((await listCycles())[0].ticks).toHaveLength(1);
     const before = await exportAll();
     const text = await buildBackupText();
     await deleteAll();
