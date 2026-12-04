@@ -19,7 +19,7 @@ export function Checklist() {
   const toggle = async (it: ChecklistItem) => {
     if (!cycle) return;
     if (it.tick) await tickItem(cycle, it.id, null);
-    else if (it.amountSen === null) return setAmountFor(it);
+    else if (it.amountSen === null || it.estimated) return setAmountFor(it);
     else await tickItem(cycle, it.id, it.amountSen);
     x.reload();
   };
@@ -50,7 +50,7 @@ export function Checklist() {
       )}
 
       <ul class="list checklist">
-        {(cycle ? items : commitments.map((c) => ({ id: c.id, name: c.name, amountSen: c.amountSen, categoryId: c.categoryId, accountId: c.accountId, fromCard: false, isBill: false, billDate: '', tick: null, matchedTxnId: null }))).map((it) => {
+        {(cycle ? items : commitments.map((c) => ({ id: c.id, name: c.name, amountSen: c.amountSen, estimated: c.amountSen === null, categoryId: c.categoryId, accountId: c.accountId, fromCard: false, isBill: false, billDate: '', tick: null, matchedTxnId: null }))).map((it) => {
           const com = commitments.find((c) => c.id === it.id);
           return (
             <li key={it.id} class="row gap">
@@ -59,11 +59,12 @@ export function Checklist() {
                 <span class="grow">
                   <span class="row between">
                     <b class={it.tick ? 'done' : ''}>{it.name}</b>
-                    <span class="money">{it.tick ? rm(it.tick.amountSen) : it.amountSen === null ? '—' : rm(it.amountSen)}</span>
+                    <span class="money">{it.tick ? rm(it.tick.amountSen) : it.amountSen === null ? '—' : `${it.estimated ? '~' : ''}${rm(it.amountSen)}`}</span>
                   </span>
                   <small class="muted">
                     {it.isBill ? `Statement ${shortDate(it.billDate)}${it.amountSen === null ? ' · amaun x tahu, isi masa tick' : ''}` : `${d.accMap.get(it.accountId)?.name ?? 'akaun?'} · ${catLabel(d.catMap.get(it.categoryId))}`}
                   </small>
+                  {!it.tick && it.estimated && <small class="muted">{it.amountSen === null ? 'Amaun berubah — isi masa tick' : '~ anggaran dari bayaran lepas · isi amaun sebenar masa tick'}</small>}
                   {it.tick && <small class="status">{it.matchedTxnId ? '✅ Dah bayar · nampak dlm transaksi' : `✅ Dah tick ${it.fromCard ? '(masuk bil kad)' : '(transaksi belum masuk)'}`}</small>}
                 </span>
               </label>
@@ -100,7 +101,7 @@ const val = (e: Event) => (e.target as HTMLInputElement).value;
 function CommitmentSheet(props: { d: AllData; com: Commitment | null; onClose: () => void; onDone: (m: string) => void }) {
   const c = props.com;
   const [name, setName] = useState(c?.name ?? '');
-  const [amount, setAmount] = useState(c ? String(c.amountSen / 100) : '');
+  const [amount, setAmount] = useState(c?.amountSen ? String(c.amountSen / 100) : '');
   const [cat, setCat] = useState(c?.categoryId ?? '');
   const [acc, setAcc] = useState(c?.accountId ?? props.d.accounts.find((a) => a.kind === 'savings' || a.kind === 'current')?.id ?? props.d.accounts[0]?.id ?? '');
   const sen = parseInput(amount);
@@ -112,8 +113,9 @@ function CommitmentSheet(props: { d: AllData; com: Commitment | null; onClose: (
           <input value={name} onInput={(e) => setName(val(e))} placeholder="cth Sewa rumah" />
         </label>
         <label class="field">
-          <span>Amaun setiap cycle (RM)</span>
-          <input inputMode="decimal" value={amount} onInput={(e) => setAmount(val(e))} />
+          <span>Amaun setiap cycle (RM, optional)</span>
+          <input inputMode="decimal" value={amount} onInput={(e) => setAmount(val(e))} placeholder="kosong = berubah2" aria-describedby="amt-help" />
+          <small id="amt-help" class="muted">Kosongkan utk bil yg berubah (cth letrik, air). App guna bayaran cycle lepas sebagai anggaran, dan tanya amaun sebenar masa kau tick.</small>
         </label>
         <label class="field">
           <span>Bayar dari</span>
@@ -138,9 +140,9 @@ function CommitmentSheet(props: { d: AllData; com: Commitment | null; onClose: (
         </label>
         <button
           class="btn primary block"
-          disabled={!name.trim() || !(sen > 0) || !acc}
+          disabled={!name.trim() || (amount.trim() !== '' && !(sen > 0)) || !acc}
           onClick={async () => {
-            await saveCommitment({ id: c?.id, name, amountSen: sen, categoryId: cat, accountId: acc });
+            await saveCommitment({ id: c?.id, name, amountSen: amount.trim() === '' ? null : sen, categoryId: cat, accountId: acc });
             props.onDone('Komitmen disimpan');
           }}
         >
@@ -164,7 +166,7 @@ function CommitmentSheet(props: { d: AllData; com: Commitment | null; onClose: (
 }
 
 function AmountSheet(props: { item: ChecklistItem; onClose: () => void; onSave: (sen: number) => void }) {
-  const [amount, setAmount] = useState('');
+  const [amount, setAmount] = useState(props.item.amountSen ? String(props.item.amountSen / 100) : '');
   const sen = parseInput(amount);
   return (
     <Sheet title={props.item.name} onClose={props.onClose}>

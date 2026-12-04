@@ -4,7 +4,9 @@ import { isPending, type Account, type Category, type Commitment, type Cycle, ty
 export interface ChecklistItem {
   id: string; // commitment id or "bill:<accountId>"
   name: string;
-  amountSen: number | null; // null = card bill amount unknown (statement imported before v3)
+  amountSen: number | null; // what's counted as unpaid; null = unknown (no fixed amount, never paid before)
+  /** amount is a guess: last time you paid this (variable commitments like bil letrik) */
+  estimated: boolean;
   categoryId: string;
   accountId: string; // paid from
   fromCard: boolean; // paid with a credit card -> adds to next card bill instead of cash
@@ -47,7 +49,17 @@ export function billStatements(cycle: Cycle, statements: Statement[], accounts: 
   return out;
 }
 
-export function cycleState(cycle: Cycle, txns: Txn[], accounts: Account[], statements: Statement[], commitments: Commitment[], cats: Map<string, Category>): CycleState {
+/** Last amount you ticked for an item in earlier cycles (for commitments with no fixed amount). */
+export function lastPaid(itemId: string, history: Cycle[], before: Cycle): number | null {
+  const older = history.filter((c) => c.id !== before.id && c.startDate <= before.startDate).sort((a, b) => b.startDate.localeCompare(a.startDate));
+  for (const c of older) {
+    const t = c.ticks.find((x) => x.itemId === itemId);
+    if (t) return t.amountSen;
+  }
+  return null;
+}
+
+export function cycleState(cycle: Cycle, txns: Txn[], accounts: Account[], statements: Statement[], commitments: Commitment[], cats: Map<string, Category>, history: Cycle[] = []): CycleState {
   const acc = new Map(accounts.map((a) => [a.id, a]));
   const anchor = cycle.anchors[cycle.anchors.length - 1];
   const bills = billStatements(cycle, statements, accounts);
@@ -57,7 +69,8 @@ export function cycleState(cycle: Cycle, txns: Txn[], accounts: Account[], state
   const items: ChecklistItem[] = commitments.map((c) => ({
     id: c.id,
     name: c.name,
-    amountSen: c.amountSen,
+    amountSen: c.amountSen ?? lastPaid(c.id, history, cycle),
+    estimated: c.amountSen === null,
     categoryId: c.categoryId,
     accountId: c.accountId,
     fromCard: acc.get(c.accountId)?.kind === 'credit_card',
@@ -72,7 +85,7 @@ export function cycleState(cycle: Cycle, txns: Txn[], accounts: Account[], state
     if (owed !== undefined && owed <= 0) continue;
     const card = acc.get(cardId)!;
     const id = `bill:${cardId}`;
-    items.push({ id, name: `Bil ${card.name}`, amountSen: owed ?? null, categoryId: 'pindahan', accountId: cashAcc?.id ?? '', fromCard: false, isBill: true, billDate: st.statementDate, tick: ticks.get(id) ?? null, matchedTxnId: null });
+    items.push({ id, name: `Bil ${card.name}`, amountSen: owed ?? null, estimated: false, categoryId: 'pindahan', accountId: cashAcc?.id ?? '', fromCard: false, isBill: true, billDate: st.statementDate, tick: ticks.get(id) ?? null, matchedTxnId: null });
   }
 
   // A ticked item is "seen" once a real txn of the same amount appears (paid from the right kind of account).

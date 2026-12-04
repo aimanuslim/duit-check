@@ -72,6 +72,22 @@ describe('cycleState', () => {
   });
 });
 
+describe('variable commitments (bil letrik)', () => {
+  const letrik: Commitment = { ...com('letrik', 0, 'sav'), amountSen: null };
+  it('first cycle: amount unknown, not counted, not guessed', () => {
+    const s = cycleState({ ...cycle, ticks: [] }, txns, accounts, statements, [letrik], cats);
+    expect(s.items[0]).toMatchObject({ id: 'letrik', amountSen: null, estimated: true });
+    expect(s.unpaidSen).toBe(300_000); // only the visa bill
+  });
+  it('later cycle: last paid amount is the estimate', () => {
+    const prev: Cycle = { ...cycle, id: 'c0', startDate: '2026-11-20', ticks: [{ itemId: 'letrik', amountSen: 16_475, at: 1 }] };
+    const cur: Cycle = { ...cycle, ticks: [] };
+    const s = cycleState(cur, txns, accounts, statements, [letrik], cats, [prev, cur]);
+    expect(s.items[0]).toMatchObject({ amountSen: 16_475, estimated: true });
+    expect(s.unpaidSen).toBe(300_000 + 16_475);
+  });
+});
+
 describe('helpers', () => {
   it('estimates cash from the last running balance plus later alerts', () => {
     const t = [tx({ date: '2026-11-30', amountSen: -100, balanceSen: 50_000 }), tx({ statementId: ALERT_STATEMENT, date: '2026-12-02', amountSen: -2_000 })];

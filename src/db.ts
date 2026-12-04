@@ -93,7 +93,8 @@ export interface Rule {
 export interface Commitment {
   id: string;
   name: string;
-  amountSen: number; // positive
+  /** positive; null = berubah2 (cth bil letrik), amount asked when ticked */
+  amountSen: number | null;
   categoryId: string;
   /** account it's paid from: a savings/current account (cash) or a credit card (adds to card bill) */
   accountId: string;
@@ -437,7 +438,7 @@ export const deleteCommitment = async (id: string) => (await db()).delete('commi
 export async function saveCommitment(input: Pick<Commitment, 'name' | 'amountSen' | 'categoryId' | 'accountId'> & { id?: string }): Promise<Commitment> {
   const name = input.name.trim();
   if (!name) throw new Error('Nama kena isi');
-  if (!(input.amountSen > 0)) throw new Error('Amaun kena lebih dari 0');
+  if (input.amountSen !== null && !(input.amountSen > 0)) throw new Error('Amaun kena lebih dari 0');
   const d = await db();
   const now = Date.now();
   const existing = input.id ? await d.get('commitments', input.id) : undefined;
