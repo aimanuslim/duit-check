@@ -1,5 +1,5 @@
 // Use-cases that combine storage + pure logic. Views call these.
-import { ALERT_STATEMENT, addStatement, deleteTxns, getStatement, isPending, listAccounts, listCycles, listRules, listTxns, putCycle, putTxns, saveRule, uid, updateTxn, type Cycle, type Txn } from './db';
+import { ALERT_STATEMENT, addStatement, deleteAccount, setIgnored, deleteTxns, getStatement, isPending, listAccounts, listCycles, listRules, listTxns, putCycle, putTxns, saveRule, uid, updateTxn, type Cycle, type Txn } from './db';
 import type { AlertTxn } from './alerts';
 import { matchPending, recategorize } from './engine';
 import { statementKey } from './parse';
@@ -17,15 +17,40 @@ export async function applyRules(): Promise<number> {
   return changed.length;
 }
 
-export async function importStatement(s: ParsedStatement): Promise<{ count: number; categorised: number; matched: number }> {
-  const id = statementKey(s);
+/**
+ * Import a parsed statement. `keep` = account keys to import (default: all). Skipped accounts are
+ * remembered so the next import of that bank leaves them unticked. The statement key is always from
+ * the full PDF, so re-importing it (even with a different selection) is caught as a duplicate.
+ */
+export async function importStatement(full: ParsedStatement, keep?: Set<string>): Promise<{ count: number; categorised: number; matched: number }> {
+  const id = statementKey(full);
   if (await getStatement(id)) throw new Error('Statement ni dah import sebelum ni.');
+  const s = keep ? onlyAccounts(full, keep) : full;
+  if (!s.accounts.length) throw new Error('Takde akaun dipilih utk import.');
+  for (const a of full.accounts) await setIgnored(a.key, !s.accounts.some((k) => k.key === a.key));
   const added = await addStatement(id, s);
   const matched = await absorbPending(added);
   await applyRules();
   const ids = new Set(added.map((t) => t.id));
   const after = (await listTxns()).filter((t) => ids.has(t.id));
   return { count: added.length, categorised: after.filter((t) => t.categoryId).length, matched };
+}
+
+export function onlyAccounts(s: ParsedStatement, keep: Set<string>): ParsedStatement {
+  return {
+    ...s,
+    accounts: s.accounts.filter((a) => keep.has(a.key)).map((a) => (a.parentKey && !keep.has(a.parentKey) ? { ...a, parentKey: null } : a)),
+    txns: s.txns.filter((t) => keep.has(t.accountKey)),
+    checks: s.checks.filter((c) => keep.has(c.accountKey)),
+  };
+}
+
+/** Remove an account and its txns, and skip it in future imports. */
+export async function removeAccount(id: string): Promise<{ txns: number; statements: number }> {
+  const r = await deleteAccount(id);
+  await setIgnored(id, true);
+  await applyRules();
+  return r;
 }
 
 /** Real statement rows replace the alert entries they match; your hand-picked category and note carry over. */

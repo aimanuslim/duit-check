@@ -1,9 +1,9 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { importStatement, moveAlertTxn, saveAlerts, setCategory, startCycle, tickItem, undoAlerts } from '../src/actions';
+import { importStatement, removeAccount, moveAlertTxn, saveAlerts, setCategory, startCycle, tickItem, undoAlerts } from '../src/actions';
 import { parseAlerts } from '../src/alerts';
 import { buildBackupText, NeedsPassphrase, parseBackup, applyImport } from '../src/backup';
-import { deleteAll, deleteStatement, listCycles, saveCommitment, exportAll, isPending, listAccounts, listCategories, listStatements, listTxns, saveCategory, seedIfEmpty, setMeta } from '../src/db';
+import { deleteAll, deleteStatement, getIgnored, listCycles, saveCommitment, exportAll, isPending, listAccounts, listCategories, listStatements, listTxns, saveCategory, seedIfEmpty, setMeta } from '../src/db';
 import { parseLines } from '../src/parse';
 import { ambankCardLines, maybankSavingsLines } from './fixtures';
 
@@ -107,6 +107,29 @@ describe('backup', () => {
     const ids = await saveAlerts(a.items);
     await undoAlerts(ids);
     expect((await listTxns()).filter(isPending)).toHaveLength(0);
+  });
+
+  it('imports only the ticked accounts, remembers the skipped one, and still catches the duplicate', async () => {
+    const full = parseLines(ambankCardLines);
+    const r = await importStatement(full, new Set(['ambank:credit_card:1111']));
+    expect(r.count).toBe(2);
+    const accs = await listAccounts();
+    expect(accs.map((a) => a.id)).toEqual(['ambank:credit_card:1111']);
+    expect(await getIgnored()).toEqual(['ambank:credit_card:2222']);
+    await expect(importStatement(full)).rejects.toThrow(/dah import/);
+    expect((await listStatements())[0]).toMatchObject({ accountIds: ['ambank:credit_card:1111'], closings: { 'ambank:credit_card:1111': 19_800 } });
+  });
+
+  it('removing an account deletes its txns, trims shared statements, unlinks supp cards, and ignores it next time', async () => {
+    await importStatement(parseLines(ambankCardLines));
+    const r = await removeAccount('ambank:credit_card:1111');
+    expect(r).toEqual({ txns: 2, statements: 0 });
+    expect((await listTxns()).every((t) => t.accountId === 'ambank:credit_card:2222')).toBe(true);
+    expect((await listAccounts())[0]).toMatchObject({ id: 'ambank:credit_card:2222', parentId: null });
+    expect((await listStatements())[0].accountIds).toEqual(['ambank:credit_card:2222']);
+    expect(await getIgnored()).toEqual(['ambank:credit_card:1111']);
+    await removeAccount('ambank:credit_card:2222');
+    expect(await listStatements()).toEqual([]);
   });
 
   it('rejects other apps', async () => {
