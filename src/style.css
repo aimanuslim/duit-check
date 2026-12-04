@@ -156,3 +156,4 @@ details > summary { cursor: pointer; min-height: 44px; display: flex; align-item
 .checklist .status { font-size: 0.8rem; font-weight: 600; color: var(--in); }
 .checklist .check input { width: 26px; min-height: 26px; flex-basis: 26px; }
 .fill { flex: 1; min-width: 0; }
+.check.off { opacity: 0.6; }

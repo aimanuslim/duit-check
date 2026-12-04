@@ -312,6 +312,49 @@ export async function deleteStatement(id: string): Promise<void> {
 
 // ---------- txns / accounts ----------
 
+/**
+ * Removes an account and all its txns. Statements that only covered this account go too;
+ * multi-account statements just drop it. Supplementary cards under it become principal.
+ */
+export async function deleteAccount(id: string): Promise<{ txns: number; statements: number }> {
+  const d = await db();
+  const tx = d.transaction(['accounts', 'statements', 'txns'], 'readwrite');
+  const txns = tx.objectStore('txns');
+  const all = await txns.getAll();
+  const gone = new Set(all.filter((t) => t.accountId === id).map((t) => t.id));
+  for (const k of gone) await txns.delete(k);
+  const now = Date.now();
+  for (const t of all)
+    if (!gone.has(t.id) && t.transferPairId && gone.has(t.transferPairId))
+      await txns.put({ ...t, transferPairId: null, ...(t.catSource === 'transfer' ? { categoryId: '', catSource: '' as const } : {}), updatedAt: now });
+  let removed = 0;
+  for (const s of await tx.objectStore('statements').getAll()) {
+    if (!s.accountIds.includes(id)) continue;
+    const accountIds = s.accountIds.filter((a) => a !== id);
+    if (!accountIds.length) {
+      await tx.objectStore('statements').delete(s.id);
+      removed++;
+    } else {
+      const closings = { ...s.closings };
+      delete closings[id];
+      await tx.objectStore('statements').put({ ...s, accountIds, closings, updatedAt: now });
+    }
+  }
+  for (const a of await tx.objectStore('accounts').getAll()) if (a.parentId === id) await tx.objectStore('accounts').put({ ...a, parentId: null, updatedAt: now });
+  await tx.objectStore('accounts').delete(id);
+  await tx.done;
+  return { txns: gone.size, statements: removed };
+}
+
+/** Account ids (bank:kind:last4) you chose not to import. */
+export const getIgnored = async () => (await getMeta<string[]>('ignoredAccounts')) ?? [];
+export async function setIgnored(id: string, ignored: boolean): Promise<void> {
+  const cur = new Set(await getIgnored());
+  if (ignored) cur.add(id);
+  else cur.delete(id);
+  await setMeta('ignoredAccounts', [...cur].sort());
+}
+
 /** Deletes txns and unpairs anything they were transfer-paired with. */
 export async function deleteTxns(ids: string[]): Promise<void> {
   if (!ids.length) return;
@@ -418,7 +461,7 @@ export async function setMeta(key: string, value: unknown): Promise<void> {
 
 const STORES = ['accounts', 'statements', 'txns', 'categories', 'rules', 'commitments', 'cycles'] as const;
 /** Settings that travel with a backup. */
-const META_KEYS = ['zakat'];
+const META_KEYS = ['zakat', 'ignoredAccounts'];
 
 export async function exportAll(): Promise<UserData & { meta: Record<string, unknown> }> {
   const d = await db();

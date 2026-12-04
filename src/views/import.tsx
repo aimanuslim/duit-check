@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 import { importStatement, isDuplicate } from '../actions';
-import { deleteStatement, listStatements } from '../db';
+import { deleteStatement, getIgnored, listStatements } from '../db';
 import { rm } from '../money';
 import { parseLines } from '../parse';
 import { PasswordNeeded, pdfToLines } from '../parse/pdf';
@@ -16,12 +16,15 @@ interface Item {
   error?: string;
   needsPass?: boolean;
   done?: string;
+  /** account keys ticked for import */
+  keep?: Set<string>;
 }
 
 async function load(name: string, buf: ArrayBuffer, password?: string): Promise<Item> {
   try {
     const parsed = parseLines(await pdfToLines(buf.slice(0), password));
-    return { name, buf, parsed, dup: await isDuplicate(parsed) };
+    const ignored = new Set(await getIgnored());
+    return { name, buf, parsed, dup: await isDuplicate(parsed), keep: new Set(parsed.accounts.map((a) => a.key).filter((k) => !ignored.has(k))) };
   } catch (e) {
     return { name, buf, error: (e as Error).message, needsPass: e instanceof PasswordNeeded };
   }
@@ -73,7 +76,7 @@ function PdfImport() {
     const it = items[i];
     if (!it.parsed) return;
     try {
-      const r = await importStatement(it.parsed);
+      const r = await importStatement(it.parsed, it.keep);
       update(i, { ...it, done: `✅ ${r.count} transaksi masuk, ${r.categorised} dah auto-kategori${r.matched ? `, ${r.matched} ⏳ alert diganti` : ''}` });
       reload();
     } catch (e) {
@@ -101,19 +104,47 @@ function PdfImport() {
                 Tarikh penyata {it.parsed.statementDate} · {it.parsed.txns.length} transaksi
               </p>
               <ul class="checks">
-                {it.parsed.checks.map((c) => (
-                  <li key={c.accountKey}>
-                    {c.ok ? '✅' : '❌'} ·{c.accountKey.slice(-4)} baki {rm(c.openingSen)} → {rm(c.closingSen)}
-                    {!c.ok && <span class="warn"> (kira: {rm(c.computedSen)}, beza {rm(c.computedSen - c.closingSen)})</span>}
-                  </li>
-                ))}
+                {it.parsed.checks.map((c) => {
+                  const a = it.parsed!.accounts.find((x) => x.key === c.accountKey);
+                  const on = !!it.keep?.has(c.accountKey);
+                  const n = it.parsed!.txns.filter((t) => t.accountKey === c.accountKey).length;
+                  return (
+                    <li key={c.accountKey}>
+                      <label class={`check ${on ? '' : 'off'}`}>
+                        <input
+                          type="checkbox"
+                          checked={on}
+                          disabled={!!it.done || it.dup}
+                          onChange={() => {
+                            const keep = new Set(it.keep);
+                            if (on) keep.delete(c.accountKey);
+                            else keep.add(c.accountKey);
+                            update(i, { ...it, keep });
+                          }}
+                        />
+                        <span>
+                          <b>
+                            {a?.product}
+                            {a?.holderRole === 'S' ? ' (supp)' : ''} ·{c.accountKey.slice(-4)}
+                          </b>{' '}
+                          <small class="muted">{n} transaksi</small>
+                          <br />
+                          {c.ok ? '✅' : '❌'} baki {rm(c.openingSen)} → {rm(c.closingSen)}
+                          {!c.ok && <span class="warn"> (kira: {rm(c.computedSen)}, beza {rm(c.computedSen - c.closingSen)})</span>}
+                          {!on && <small class="muted"> · x diimport</small>}
+                        </span>
+                      </label>
+                    </li>
+                  );
+                })}
               </ul>
+              {it.parsed.accounts.length > 1 && !it.done && !it.dup && <p class="muted small">Untick akaun yg kau x guna — pilihan ni diingat utk import akan datang.</p>}
               {it.done ? (
                 <p>{it.done}</p>
               ) : it.dup ? (
                 <p class="warn">Statement ni dah ada. Skip.</p>
               ) : (
-                <button class="btn primary block" onClick={() => doImport(i)}>
+                <button class="btn primary block" disabled={!it.keep?.size} onClick={() => doImport(i)}>
                   {it.parsed.checks.every((c) => c.ok) ? 'Import' : 'Baki x match — import juga?'}
                 </button>
               )}
