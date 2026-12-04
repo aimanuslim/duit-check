@@ -79,12 +79,20 @@ describe('variable commitments (bil letrik)', () => {
     expect(s.items[0]).toMatchObject({ id: 'letrik', amountSen: null, estimated: true });
     expect(s.unpaidSen).toBe(300_000); // only the visa bill
   });
-  it('later cycle: last paid amount is the estimate', () => {
-    const prev: Cycle = { ...cycle, id: 'c0', startDate: '2026-11-20', ticks: [{ itemId: 'letrik', amountSen: 16_475, at: 1 }] };
+  it('without keyword: highest of earlier ticks (last 6 cycles)', () => {
+    const prev = (id: string, startDate: string, amountSen: number): Cycle => ({ ...cycle, id, startDate, ticks: [{ itemId: 'letrik', amountSen, at: 1 }] });
+    const old = [prev('c1', '2026-04-20', 99_999), ...[16_475, 20_010, 15_000, 18_000, 17_000, 16_000].map((v, i) => prev(`p${i}`, `2026-${String(i + 5).padStart(2, '0')}-20`, v))];
     const cur: Cycle = { ...cycle, ticks: [] };
-    const s = cycleState(cur, txns, accounts, statements, [letrik], cats, [prev, cur]);
-    expect(s.items[0]).toMatchObject({ amountSen: 16_475, estimated: true });
-    expect(s.unpaidSen).toBe(300_000 + 16_475);
+    const s = cycleState(cur, txns, accounts, statements, [letrik], cats, [...old, cur]);
+    expect(s.items[0]).toMatchObject({ amountSen: 20_010, estimated: true, estimate: { maxSen: 20_010, months: 6, source: 'ticks' } }); // April's 999.99 is outside the window
+    expect(s.unpaidSen).toBe(300_000 + 20_010);
+  });
+  it('with keyword: monthly totals from transactions, max of last 6 months', () => {
+    const tnb = (date: string, amountSen: number) => tx({ accountId: 'visa', date, amountSen, description: 'MY TNB-EC BANGSAR MY', merchant: 'MY TNB-EC' });
+    const hist = [tnb('2026-09-01', -16_475), tnb('2026-10-01', -10_000), tnb('2026-10-15', -9_000), tnb('2026-11-01', -15_000), tnb('2026-12-25', -50_000)];
+    const s = cycleState({ ...cycle, ticks: [] }, [...txns, ...hist], accounts, statements, [{ ...letrik, keyword: 'TNB' }], cats);
+    // Oct = 100 + 90 summed; Dec 25 is inside this cycle so not history
+    expect(s.items[0].estimate).toEqual({ maxSen: 19_000, avgSen: Math.round((16_475 + 19_000 + 15_000) / 3), months: 3, source: 'txns' });
   });
 });
 

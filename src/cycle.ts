@@ -7,6 +7,7 @@ export interface ChecklistItem {
   amountSen: number | null; // what's counted as unpaid; null = unknown (no fixed amount, never paid before)
   /** amount is a guess: last time you paid this (variable commitments like bil letrik) */
   estimated: boolean;
+  estimate: Estimate | null;
   categoryId: string;
   accountId: string; // paid from
   fromCard: boolean; // paid with a credit card -> adds to next card bill instead of cash
@@ -49,14 +50,44 @@ export function billStatements(cycle: Cycle, statements: Statement[], accounts: 
   return out;
 }
 
-/** Last amount you ticked for an item in earlier cycles (for commitments with no fixed amount). */
-export function lastPaid(itemId: string, history: Cycle[], before: Cycle): number | null {
-  const older = history.filter((c) => c.id !== before.id && c.startDate <= before.startDate).sort((a, b) => b.startDate.localeCompare(a.startDate));
-  for (const c of older) {
-    const t = c.ticks.find((x) => x.itemId === itemId);
-    if (t) return t.amountSen;
+export interface Estimate {
+  maxSen: number; // what gets reserved: the highest month, so you don't under-reserve
+  avgSen: number;
+  months: number; // how many months/cycles it's based on
+  source: 'txns' | 'ticks';
+}
+
+export const ESTIMATE_WINDOW = 6;
+
+/**
+ * Estimate for a commitment with no fixed amount (bil letrik…): the highest of the last 6 payments.
+ * With a keyword: monthly totals of money-out txns containing it (2 payments in a month are summed).
+ * Without: amounts you ticked in earlier cycles.
+ */
+export function estimateCommitment(c: Pick<Commitment, 'id' | 'keyword'>, txns: Txn[], history: Cycle[], before: Pick<Cycle, 'id' | 'startDate'>): Estimate | null {
+  let vals: number[] = [];
+  let source: Estimate['source'] = 'ticks';
+  const kw = (c.keyword ?? '').trim().toUpperCase();
+  if (kw) {
+    const byMonth = new Map<string, number>();
+    for (const t of txns) {
+      if (t.amountSen >= 0 || t.date >= before.startDate || !`${t.description} ${t.merchant}`.toUpperCase().includes(kw)) continue;
+      const m = t.date.slice(0, 7);
+      byMonth.set(m, (byMonth.get(m) ?? 0) - t.amountSen);
+    }
+    vals = [...byMonth.entries()].sort((a, b) => b[0].localeCompare(a[0])).slice(0, ESTIMATE_WINDOW).map(([, v]) => v);
+    source = 'txns';
   }
-  return null;
+  if (!vals.length) {
+    source = 'ticks';
+    vals = history
+      .filter((h) => h.id !== before.id && h.startDate <= before.startDate)
+      .sort((a, b) => b.startDate.localeCompare(a.startDate))
+      .flatMap((h) => h.ticks.filter((t) => t.itemId === c.id).map((t) => t.amountSen))
+      .slice(0, ESTIMATE_WINDOW);
+  }
+  if (!vals.length) return null;
+  return { maxSen: Math.max(...vals), avgSen: Math.round(vals.reduce((s, v) => s + v, 0) / vals.length), months: vals.length, source };
 }
 
 export function cycleState(cycle: Cycle, txns: Txn[], accounts: Account[], statements: Statement[], commitments: Commitment[], cats: Map<string, Category>, history: Cycle[] = []): CycleState {
@@ -69,8 +100,10 @@ export function cycleState(cycle: Cycle, txns: Txn[], accounts: Account[], state
   const items: ChecklistItem[] = commitments.map((c) => ({
     id: c.id,
     name: c.name,
-    amountSen: c.amountSen ?? lastPaid(c.id, history, cycle),
-    estimated: c.amountSen === null,
+    ...(() => {
+      const estimate = c.amountSen === null ? estimateCommitment(c, txns, history, cycle) : null;
+      return { amountSen: c.amountSen ?? estimate?.maxSen ?? null, estimated: c.amountSen === null, estimate };
+    })(),
     categoryId: c.categoryId,
     accountId: c.accountId,
     fromCard: acc.get(c.accountId)?.kind === 'credit_card',
@@ -85,7 +118,7 @@ export function cycleState(cycle: Cycle, txns: Txn[], accounts: Account[], state
     if (owed !== undefined && owed <= 0) continue;
     const card = acc.get(cardId)!;
     const id = `bill:${cardId}`;
-    items.push({ id, name: `Bil ${card.name}`, amountSen: owed ?? null, estimated: false, categoryId: 'pindahan', accountId: cashAcc?.id ?? '', fromCard: false, isBill: true, billDate: st.statementDate, tick: ticks.get(id) ?? null, matchedTxnId: null });
+    items.push({ id, name: `Bil ${card.name}`, amountSen: owed ?? null, estimated: false, estimate: null, categoryId: 'pindahan', accountId: cashAcc?.id ?? '', fromCard: false, isBill: true, billDate: st.statementDate, tick: ticks.get(id) ?? null, matchedTxnId: null });
   }
 
   // A ticked item is "seen" once a real txn of the same amount appears (paid from the right kind of account).

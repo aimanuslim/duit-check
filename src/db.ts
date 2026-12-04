@@ -95,6 +95,8 @@ export interface Commitment {
   name: string;
   /** positive; null = berubah2 (cth bil letrik), amount asked when ticked */
   amountSen: number | null;
+  /** for variable amounts: words in the bank description (cth TNB) used to estimate from past txns */
+  keyword?: string;
   categoryId: string;
   /** account it's paid from: a savings/current account (cash) or a credit card (adds to card bill) */
   accountId: string;
@@ -435,7 +437,7 @@ export const listCycles = async () => ((await db()).getAll('cycles')).then((c) =
 export const putCycle = async (c: Cycle) => (await db()).put('cycles', { ...c, updatedAt: Date.now() });
 export const deleteCommitment = async (id: string) => (await db()).delete('commitments', id);
 
-export async function saveCommitment(input: Pick<Commitment, 'name' | 'amountSen' | 'categoryId' | 'accountId'> & { id?: string }): Promise<Commitment> {
+export async function saveCommitment(input: Pick<Commitment, 'name' | 'amountSen' | 'categoryId' | 'accountId'> & { id?: string; keyword?: string }): Promise<Commitment> {
   const name = input.name.trim();
   if (!name) throw new Error('Nama kena isi');
   if (input.amountSen !== null && !(input.amountSen > 0)) throw new Error('Amaun kena lebih dari 0');
@@ -443,7 +445,7 @@ export async function saveCommitment(input: Pick<Commitment, 'name' | 'amountSen
   const now = Date.now();
   const existing = input.id ? await d.get('commitments', input.id) : undefined;
   const order = existing?.order ?? (await d.getAll('commitments')).reduce((m, c) => Math.max(m, c.order + 1), 0);
-  const c: Commitment = { id: existing?.id ?? uid(), name, amountSen: input.amountSen, categoryId: input.categoryId, accountId: input.accountId, order, createdAt: existing?.createdAt ?? now, updatedAt: now };
+  const c: Commitment = { id: existing?.id ?? uid(), name, amountSen: input.amountSen, keyword: (input.keyword ?? '').trim().toUpperCase(), categoryId: input.categoryId, accountId: input.accountId, order, createdAt: existing?.createdAt ?? now, updatedAt: now };
   await d.put('commitments', c);
   return c;
 }
