@@ -14,7 +14,7 @@ export function useCycleData() {
   const reload = () => (reloadD(), reloadE());
   if (!d || !extra) return { ready: false as const, reload };
   const cycle = extra.cycles.at(-1) ?? null;
-  const state = cycle ? cycleState(cycle, d.txns, d.accounts, extra.statements, extra.commitments, d.catMap) : null;
+  const state = cycle ? cycleState(cycle, d.txns, d.accounts, extra.statements, extra.commitments, d.catMap, extra.cycles) : null;
   return { ready: true as const, d, ...extra, cycle, state, reload };
 }
 
@@ -98,6 +98,12 @@ export function CyclePage() {
                 <small class="muted">
                   {state.items.filter((i) => i.tick).length}/{state.items.length} dah tick · buka checklist ›
                 </small>
+                {state.items.some((i) => !i.tick && i.amountSen === null) && (
+                  <>
+                    <br />
+                    <small class="warn">{state.items.filter((i) => !i.tick && i.amountSen === null).length} komitmen amaun x tahu — x dikira</small>
+                  </>
+                )}
               </span>
               <span class="money">{rm(-state.unpaidSen)}</span>
             </li>

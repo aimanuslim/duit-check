@@ -63,7 +63,7 @@ function validate(d: unknown): Data {
   d.txns.forEach((t: unknown, i: number) => check(base(t) && isStr(t.accountId) && isStr(t.date) && Number.isInteger(t.amountSen) && isStr(t.categoryId) && isStr(t.description), `transaksi #${i}`));
   d.categories.forEach((c: unknown, i: number) => check(base(c) && isStr(c.name) && BUCKETS.includes(c.bucket) && typeof c.zakatDeduct === 'boolean', `kategori #${i}`));
   d.rules.forEach((r: unknown, i: number) => check(base(r) && isStr(r.keyword) && isStr(r.categoryId), `rule #${i}`));
-  d.commitments.forEach((c: unknown, i: number) => check(base(c) && isStr(c.name) && Number.isInteger(c.amountSen) && isStr(c.accountId), `komitmen #${i}`));
+  d.commitments.forEach((c: unknown, i: number) => check(base(c) && isStr(c.name) && (c.amountSen === null || Number.isInteger(c.amountSen)) && isStr(c.accountId), `komitmen #${i}`));
   d.cycles.forEach((c: unknown, i: number) => check(base(c) && isStr(c.startDate) && Array.isArray(c.anchors) && Array.isArray(c.ticks) && Array.isArray(c.envelopes), `cycle #${i}`));
   return d as Data;
 }

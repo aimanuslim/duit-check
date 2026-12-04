@@ -18,6 +18,7 @@ describe('backup', () => {
     await importStatement(parseLines(ambankCardLines));
     await setMeta('zakat', { method: 'tolakan', nisab: { '2026': 2_500_000 } });
     const sewa = await saveCommitment({ name: 'Sewa', amountSen: 150_000, categoryId: '', accountId: 'maybank:savings:1234' });
+    await saveCommitment({ name: 'Bil letrik', amountSen: null, categoryId: '', accountId: 'maybank:savings:1234' });
     const c = await startCycle({ startDate: '2026-10-23', salarySen: 500_000, cashSen: 565_000 });
     await tickItem(c, sewa.id, 150_000);
     expect((await listCycles())[0].ticks).toHaveLength(1);
