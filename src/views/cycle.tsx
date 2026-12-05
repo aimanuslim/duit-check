@@ -121,6 +121,12 @@ export function CyclePage() {
             </li>
           </ul>
 
+          {state.endingInstallments.map((e) => (
+            <p key={e.name} class="banner soft">
+              🎉 Ansuran {e.name} habis cycle ni → {rm(e.amountSen)}/bulan lepas mulai cycle depan.
+            </p>
+          ))}
+
           <div class="row between">
             <h2 class="section">Sampul bajet</h2>
             <button class="btn small ghost" onClick={() => setSheet({ envelope: '' })}>

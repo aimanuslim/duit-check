@@ -157,3 +157,6 @@ details > summary { cursor: pointer; min-height: 44px; display: flex; align-item
 .checklist .check input { width: 26px; min-height: 26px; flex-basis: 26px; }
 .fill { flex: 1; min-width: 0; }
 .check.off { opacity: 0.6; }
+.suggest { border-color: var(--brand); display: flex; flex-direction: column; gap: 8px; }
+.suggest p { margin: 0; }
+.field.narrow { flex: 0 0 96px; }

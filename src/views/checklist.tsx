@@ -1,10 +1,14 @@
 import { useState } from 'preact/hooks';
 import { tickItem } from '../actions';
 import type { ChecklistItem } from '../cycle';
-import { deleteCommitment, saveCommitment, type Commitment } from '../db';
+import { deleteCommitment, getMeta, saveCommitment, setMeta, type Commitment } from '../db';
+import { installmentStatus, suggestInstallments, type InstallmentSuggestion } from '../installment';
 import { ESTIMATE_WINDOW, estimateCommitment } from '../cycle';
 import { parseInput, rm } from '../money';
-import { Header, HelpLink, Sheet, Toast, catLabel, shortDate, type AllData } from '../ui';
+import { Header, HelpLink, Sheet, Toast, catLabel, monthName, shortDate, useAsync, type AllData } from '../ui';
+import { todayIso } from '../actions';
+
+const monthLabel = (ym: string) => `${monthName(ym.slice(5, 7))} ${ym.slice(0, 4)}`;
 import { useCycleData } from './cycle';
 
 export function Checklist() {
@@ -12,10 +16,24 @@ export function Checklist() {
   const [edit, setEdit] = useState<Commitment | 'new' | null>(null);
   const [amountFor, setAmountFor] = useState<ChecklistItem | null>(null);
   const [toast, setToast] = useState('');
-  if (!x.ready) return null;
+  const [dismissed, reloadDismissed] = useAsync(async () => (await getMeta<string[]>('dismissedInstallments')) ?? []);
+  if (!x.ready || !dismissed) return null;
   const { d, cycle, state, commitments } = x;
   const items = state?.items ?? [];
   const paid = items.filter((i) => i.tick).length;
+  const month = (cycle?.startDate ?? todayIso()).slice(0, 7);
+  const suggestions = suggestInstallments(d.txns, d.accounts, commitments, dismissed, month);
+  const shown = new Set(items.map((i) => i.id));
+  const offList = commitments.filter((c) => c.installment && c.amountSen && !shown.has(c.id) && cycle);
+  const addSuggestion = async (s: InstallmentSuggestion) => {
+    await saveCommitment({ name: s.name, amountSen: s.amountSen, keyword: s.keyword, installment: s.installment, categoryId: '', accountId: s.accountId });
+    x.reload();
+    setToast(`Ansuran ${s.name} ditambah`);
+  };
+  const dismiss = async (s: InstallmentSuggestion) => {
+    await setMeta('dismissedInstallments', [...dismissed, s.key]);
+    reloadDismissed();
+  };
 
   const toggle = async (it: ChecklistItem) => {
     if (!cycle) return;
@@ -50,8 +68,24 @@ export function Checklist() {
         </p>
       )}
 
+      {suggestions.map((s) => (
+        <div class="card suggest" key={s.key}>
+          <p class="small">
+            💡 Nampak ansuran dlm statement: <b>{s.name}</b> {s.n}/{s.installment.months} · {rm(s.amountSen)}/bulan · {d.accMap.get(s.accountId)?.name}. Tamat {monthLabel(installmentStatus(s.installment, s.amountSen, month).endMonth)}.
+          </p>
+          <div class="row gap">
+            <button class="btn small primary" onClick={() => addSuggestion(s)}>
+              Tambah sbg ansuran
+            </button>
+            <button class="btn small ghost" onClick={() => dismiss(s)}>
+              Abaikan
+            </button>
+          </div>
+        </div>
+      ))}
+
       <ul class="list checklist">
-        {(cycle ? items : commitments.map((c) => ({ id: c.id, name: c.name, amountSen: c.amountSen, estimated: c.amountSen === null, estimate: null, categoryId: c.categoryId, accountId: c.accountId, fromCard: false, isBill: false, billDate: '', tick: null, matchedTxnId: null }))).map((it) => {
+        {(cycle ? items : commitments.map((c) => ({ id: c.id, name: c.name, amountSen: c.amountSen, estimated: c.amountSen === null, estimate: null, inst: c.installment && c.amountSen ? installmentStatus(c.installment, c.amountSen, month) : null, categoryId: c.categoryId, accountId: c.accountId, fromCard: false, isBill: false, billDate: '', tick: null, matchedTxnId: null }))).map((it) => {
           const com = commitments.find((c) => c.id === it.id);
           return (
             <li key={it.id} class="row gap">
@@ -65,6 +99,12 @@ export function Checklist() {
                   <small class="muted">
                     {it.isBill ? `Statement ${shortDate(it.billDate)}${it.amountSen === null ? ' · amaun x tahu, isi masa tick' : ''}` : `${d.accMap.get(it.accountId)?.name ?? 'akaun?'} · ${catLabel(d.catMap.get(it.categoryId))}`}
                   </small>
+                  {it.inst && (
+                    <small class="muted">
+                      Ansuran {it.inst.n}/{it.inst.months} · tamat {monthLabel(it.inst.endMonth)} · baki {rm(it.inst.remainingAfterSen)} lepas ni
+                      {it.inst.n === it.inst.months && ' · 🎉 bulan terakhir'}
+                    </small>
+                  )}
                   {!it.tick && it.estimated && (
                     <small class="muted">
                       {it.estimate
@@ -84,6 +124,30 @@ export function Checklist() {
           );
         })}
       </ul>
+      {offList.length > 0 && (
+        <details>
+          <summary class="small muted">Ansuran x aktif cycle ni ({offList.length})</summary>
+          <ul class="list">
+            {offList.map((c) => {
+              const st = installmentStatus(c.installment!, c.amountSen!, month);
+              return (
+                <li key={c.id} class="row between">
+                  <span>
+                    {c.name}
+                    <br />
+                    <small class="muted">
+                      {st.state === 'ended' ? `Tamat ${monthLabel(st.endMonth)}` : `Mula ${monthLabel(c.installment!.startMonth)}`} · {rm(c.amountSen!)} × {c.installment!.months}
+                    </small>
+                  </span>
+                  <button class="icon-btn" aria-label={`Edit ${c.name}`} onClick={() => setEdit(c)}>
+                    ✎
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </details>
+      )}
       {!items.length && !commitments.length && <p class="muted small">Tambah komitmen bulanan kau: sewa, PTPTN, ASB, takaful, duit mak ayah… Bil kad muncul auto dari statement.</p>}
 
       {edit && <CommitmentSheet d={d} com={edit === 'new' ? null : edit} onClose={() => setEdit(null)} onDone={(m) => (setEdit(null), x.reload(), setToast(m))} />}
@@ -111,6 +175,9 @@ function CommitmentSheet(props: { d: AllData; com: Commitment | null; onClose: (
   const [amount, setAmount] = useState(c?.amountSen ? String(c.amountSen / 100) : '');
   const [cat, setCat] = useState(c?.categoryId ?? '');
   const [keyword, setKeyword] = useState(c?.keyword ?? '');
+  const [isInst, setIsInst] = useState(!!c?.installment);
+  const [startMonth, setStartMonth] = useState(c?.installment?.startMonth ?? todayIso().slice(0, 7));
+  const [months, setMonths] = useState(c?.installment ? String(c.installment.months) : '12');
   const [acc, setAcc] = useState(c?.accountId ?? props.d.accounts.find((a) => a.kind === 'savings' || a.kind === 'current')?.id ?? props.d.accounts[0]?.id ?? '');
   const sen = parseInput(amount);
   return (
@@ -120,12 +187,30 @@ function CommitmentSheet(props: { d: AllData; com: Commitment | null; onClose: (
           <span>Nama</span>
           <input value={name} onInput={(e) => setName(val(e))} placeholder="cth Sewa rumah" />
         </label>
-        <label class="field">
-          <span>Amaun setiap cycle (RM, optional)</span>
-          <input inputMode="decimal" value={amount} onInput={(e) => setAmount(val(e))} placeholder="kosong = berubah2" aria-describedby="amt-help" />
-          <small id="amt-help" class="muted">Kosongkan utk bil yg berubah (cth letrik, air). App khaskan amaun <b>tertinggi {ESTIMATE_WINDOW} bulan lepas</b>, dan tanya amaun sebenar masa kau tick.</small>
+        <label class="check">
+          <input type="checkbox" checked={isInst} onChange={(e) => setIsInst((e.target as HTMLInputElement).checked)} />
+          <span>
+            Ini <b>ansuran</b> (tamat lepas beberapa bulan)
+          </span>
         </label>
-        {amount.trim() === '' && <KeywordField d={props.d} keyword={keyword} setKeyword={setKeyword} id={c?.id ?? ''} />}
+        {isInst && (
+          <div class="row gap">
+            <label class="field grow">
+              <span>Bayaran pertama</span>
+              <input type="month" value={startMonth} onInput={(e) => setStartMonth(val(e))} />
+            </label>
+            <label class="field narrow">
+              <span>Berapa bulan</span>
+              <input inputMode="numeric" value={months} onInput={(e) => setMonths(val(e))} />
+            </label>
+          </div>
+        )}
+        <label class="field">
+          <span>{isInst ? 'Amaun sebulan (RM)' : 'Amaun setiap cycle (RM, optional)'}</span>
+          <input inputMode="decimal" value={amount} onInput={(e) => setAmount(val(e))} placeholder="kosong = berubah2" aria-describedby="amt-help" />
+          {!isInst && <small id="amt-help" class="muted">Kosongkan utk bil yg berubah (cth letrik, air). App khaskan amaun <b>tertinggi {ESTIMATE_WINDOW} bulan lepas</b>, dan tanya amaun sebenar masa kau tick.</small>}
+        </label>
+        {!isInst && amount.trim() === '' && <KeywordField d={props.d} keyword={keyword} setKeyword={setKeyword} id={c?.id ?? ''} />}
         <label class="field">
           <span>Bayar dari</span>
           <select value={acc} onChange={(e) => setAcc(val(e))}>
@@ -136,6 +221,7 @@ function CommitmentSheet(props: { d: AllData; com: Commitment | null; onClose: (
             ))}
           </select>
         </label>
+        {isInst && <small class="muted">Ansuran kat kad (EPP, cth XIAOMI 11th/12)? Pilih <b>kad tu</b> — dia masuk bil kad, x tolak cash 2 kali. Atome / AEON yg kau bayar dari Savers → pilih Savers.</small>}
         <label class="field">
           <span>Kategori</span>
           <select value={cat} onChange={(e) => setCat(val(e))}>
@@ -149,9 +235,17 @@ function CommitmentSheet(props: { d: AllData; com: Commitment | null; onClose: (
         </label>
         <button
           class="btn primary block"
-          disabled={!name.trim() || (amount.trim() !== '' && !(sen > 0)) || !acc}
+          disabled={!name.trim() || (amount.trim() !== '' && !(sen > 0)) || !acc || (isInst && (!(sen > 0) || !/^\d{4}-\d{2}$/.test(startMonth) || !(Number(months) >= 1)))}
           onClick={async () => {
-            await saveCommitment({ id: c?.id, name, amountSen: amount.trim() === '' ? null : sen, keyword, categoryId: cat, accountId: acc });
+            await saveCommitment({
+              id: c?.id,
+              name,
+              amountSen: amount.trim() === '' ? null : sen,
+              keyword: isInst ? keyword || name : keyword,
+              installment: isInst ? { startMonth, months: Math.round(Number(months)) } : undefined,
+              categoryId: cat,
+              accountId: acc,
+            });
             props.onDone('Komitmen disimpan');
           }}
         >

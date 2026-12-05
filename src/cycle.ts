@@ -1,4 +1,5 @@
 // Pure maths for the current gaji-to-gaji cycle. No IndexedDB.
+import { installmentStatus, type InstallmentStatus } from './installment';
 import { isPending, type Account, type Category, type Commitment, type Cycle, type Statement, type Tick, type Txn } from './db';
 
 export interface ChecklistItem {
@@ -16,6 +17,8 @@ export interface ChecklistItem {
   tick: Tick | null;
   /** the real txn that shows this was paid (so it isn't deducted twice) */
   matchedTxnId: string | null;
+  /** instalment progress for this cycle's month, if it's an instalment */
+  inst: InstallmentStatus | null;
 }
 
 export interface EnvelopeState {
@@ -33,6 +36,8 @@ export interface CycleState {
   reservedSen: number; // envelope money not yet spent
   freeSen: number; // spending power = cash - nextBill - unpaid - reserved
   items: ChecklistItem[];
+  /** instalments whose last payment falls in this cycle: money freed up from next cycle */
+  endingInstallments: Array<{ name: string; amountSen: number; endMonth: string }>;
   envelopes: EnvelopeState[];
   cashTxns: Txn[]; // counted in cash since the last anchor
 }
@@ -97,8 +102,13 @@ export function cycleState(cycle: Cycle, txns: Txn[], accounts: Account[], state
   const ticks = new Map(cycle.ticks.map((t) => [t.itemId, t]));
 
   // Checklist = your commitments + one bill per card with something owed on its last statement.
-  const items: ChecklistItem[] = commitments.map((c) => ({
+  // Instalments only show while running (this cycle's month is between their first and last payment).
+  const month = cycle.startDate.slice(0, 7);
+  const instOf = (c: Commitment) => (c.installment && c.amountSen ? installmentStatus(c.installment, c.amountSen, month) : null);
+  const running = commitments.filter((c) => instOf(c)?.state !== 'upcoming' && instOf(c)?.state !== 'ended');
+  const items: ChecklistItem[] = running.map((c) => ({
     id: c.id,
+    inst: instOf(c),
     name: c.name,
     ...(() => {
       const estimate = c.amountSen === null ? estimateCommitment(c, txns, history, cycle) : null;
@@ -118,7 +128,7 @@ export function cycleState(cycle: Cycle, txns: Txn[], accounts: Account[], state
     if (owed !== undefined && owed <= 0) continue;
     const card = acc.get(cardId)!;
     const id = `bill:${cardId}`;
-    items.push({ id, name: `Bil ${card.name}`, amountSen: owed ?? null, estimated: false, estimate: null, categoryId: 'pindahan', accountId: cashAcc?.id ?? '', fromCard: false, isBill: true, billDate: st.statementDate, tick: ticks.get(id) ?? null, matchedTxnId: null });
+    items.push({ id, name: `Bil ${card.name}`, amountSen: owed ?? null, estimated: false, estimate: null, inst: null, categoryId: 'pindahan', accountId: cashAcc?.id ?? '', fromCard: false, isBill: true, billDate: st.statementDate, tick: ticks.get(id) ?? null, matchedTxnId: null });
   }
 
   // A ticked item is "seen" once a real txn of the same amount appears (paid from the right kind of account).
@@ -169,6 +179,7 @@ export function cycleState(cycle: Cycle, txns: Txn[], accounts: Account[], state
     reservedSen,
     freeSen: cashSen - nextBillSen - unpaidSen - reservedSen,
     items,
+    endingInstallments: items.filter((i) => i.inst && i.inst.n === i.inst.months).map((i) => ({ name: i.name, amountSen: i.amountSen ?? 0, endMonth: i.inst!.endMonth })),
     envelopes,
     cashTxns,
   };

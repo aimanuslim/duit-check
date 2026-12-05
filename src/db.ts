@@ -97,6 +97,8 @@ export interface Commitment {
   amountSen: number | null;
   /** for variable amounts: words in the bank description (cth TNB) used to estimate from past txns */
   keyword?: string;
+  /** set = instalment: runs `months` months from `startMonth` (YYYY-MM), then drops off the checklist */
+  installment?: { startMonth: string; months: number };
   categoryId: string;
   /** account it's paid from: a savings/current account (cash) or a credit card (adds to card bill) */
   accountId: string;
@@ -437,15 +439,18 @@ export const listCycles = async () => ((await db()).getAll('cycles')).then((c) =
 export const putCycle = async (c: Cycle) => (await db()).put('cycles', { ...c, updatedAt: Date.now() });
 export const deleteCommitment = async (id: string) => (await db()).delete('commitments', id);
 
-export async function saveCommitment(input: Pick<Commitment, 'name' | 'amountSen' | 'categoryId' | 'accountId'> & { id?: string; keyword?: string }): Promise<Commitment> {
+export async function saveCommitment(input: Pick<Commitment, 'name' | 'amountSen' | 'categoryId' | 'accountId'> & { id?: string; keyword?: string; installment?: Commitment['installment'] }): Promise<Commitment> {
   const name = input.name.trim();
   if (!name) throw new Error('Nama kena isi');
   if (input.amountSen !== null && !(input.amountSen > 0)) throw new Error('Amaun kena lebih dari 0');
+  const inst = input.installment;
+  if (inst && (input.amountSen === null || !/^\d{4}-\d{2}$/.test(inst.startMonth) || !(Number.isInteger(inst.months) && inst.months >= 1 && inst.months <= 120)))
+    throw new Error('Ansuran perlukan amaun sebulan, bulan mula & bilangan bulan');
   const d = await db();
   const now = Date.now();
   const existing = input.id ? await d.get('commitments', input.id) : undefined;
   const order = existing?.order ?? (await d.getAll('commitments')).reduce((m, c) => Math.max(m, c.order + 1), 0);
-  const c: Commitment = { id: existing?.id ?? uid(), name, amountSen: input.amountSen, keyword: (input.keyword ?? '').trim().toUpperCase(), categoryId: input.categoryId, accountId: input.accountId, order, createdAt: existing?.createdAt ?? now, updatedAt: now };
+  const c: Commitment = { id: existing?.id ?? uid(), name, amountSen: input.amountSen, keyword: (input.keyword ?? '').trim().toUpperCase(), ...(inst ? { installment: { startMonth: inst.startMonth, months: inst.months } } : {}), categoryId: input.categoryId, accountId: input.accountId, order, createdAt: existing?.createdAt ?? now, updatedAt: now };
   await d.put('commitments', c);
   return c;
 }
@@ -464,7 +469,7 @@ export async function setMeta(key: string, value: unknown): Promise<void> {
 
 const STORES = ['accounts', 'statements', 'txns', 'categories', 'rules', 'commitments', 'cycles'] as const;
 /** Settings that travel with a backup. */
-const META_KEYS = ['zakat', 'ignoredAccounts'];
+const META_KEYS = ['zakat', 'ignoredAccounts', 'dismissedInstallments'];
 
 export async function exportAll(): Promise<UserData & { meta: Record<string, unknown> }> {
   const d = await db();
