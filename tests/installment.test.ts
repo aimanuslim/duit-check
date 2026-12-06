@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { cycleState } from '../src/cycle';
-import { TRANSFER_CATEGORY_ID, type Account, type Category, type Commitment, type Cycle, type Txn } from '../src/db';
-import { addMonths, installmentStatus, suggestInstallments } from '../src/installment';
+import { TRANSFER_CATEGORY_ID, type Account, type Category, type Commitment, type Cycle, type Statement, type Txn } from '../src/db';
+import { addMonths, cardPaidMonth, installmentStatus, suggestInstallments } from '../src/installment';
 
 const acc = (id: string, kind: Account['kind']): Account => ({ id, bank: 'ambank', kind, name: id, product: id, last4: '0000', holderRole: 'P', parentId: null, createdAt: 0, updatedAt: 0 });
 const accounts = [acc('sav', 'savings'), acc('amb', 'credit_card')];
@@ -19,15 +19,25 @@ describe('installmentStatus', () => {
 
 describe('suggestInstallments', () => {
   const xiaomi = tx({ description: 'XIAOMI 11th/12 (RM166)', merchant: 'XIAOMI', amountSen: -16_600 });
-  it('spots "11th/12" on a card and works out the start month', () => {
-    expect(suggestInstallments([xiaomi, tx({ description: 'XIAOMI 10th/12 (RM166)', date: '2026-09-27', amountSen: -16_600 })], accounts, [], [], '2026-11')).toEqual([
-      { key: 'XIAOMI|2025-12|12', name: 'XIAOMI', keyword: 'XIAOMI', amountSen: 16_600, accountId: 'amb', installment: { startMonth: '2025-12', months: 12 }, n: 11 },
+  const stmts = [{ id: 's', statementDate: '2026-10-28' } as Statement];
+  it('spots "11th/12" on a card; months follow when the bill is paid (Oct statement -> Nov cycle)', () => {
+    expect(suggestInstallments([xiaomi, tx({ description: 'XIAOMI 10th/12 (RM166)', date: '2026-09-27', amountSen: -16_600 })], accounts, [], [], '2026-12', stmts)).toEqual([
+      { key: 'XIAOMI|2026-01|12', name: 'XIAOMI', keyword: 'XIAOMI', amountSen: 16_600, accountId: 'amb', installment: { startMonth: '2026-01', months: 12 }, n: 11 },
     ]);
+  });
+  it('the last payment charged in Nov is still shown in the Dec cycle', () => {
+    const s = suggestInstallments([xiaomi], accounts, [], [], '2026-12', stmts)[0];
+    expect(installmentStatus(s.installment, s.amountSen, '2026-12')).toMatchObject({ n: 12, state: 'active' });
+  });
+  it('alert rows without a statement: after the 28th goes to the next statement', () => {
+    const paid = (date: string) => cardPaidMonth(tx({ statementId: 'alert', date }), new Map());
+    expect(paid('2026-11-27')).toBe('2026-12');
+    expect(paid('2026-11-29')).toBe('2027-01');
   });
   it('skips tracked, dismissed, finished, and non-card rows', () => {
     expect(suggestInstallments([xiaomi], accounts, [inst()], [], '2026-11')).toEqual([]);
-    expect(suggestInstallments([xiaomi], accounts, [], ['XIAOMI|2025-12|12'], '2026-11')).toEqual([]);
-    expect(suggestInstallments([xiaomi], accounts, [], [], '2027-01')).toEqual([]);
+    expect(suggestInstallments([xiaomi], accounts, [], ['XIAOMI|2026-01|12'], '2026-11', stmts)).toEqual([]);
+    expect(suggestInstallments([xiaomi], accounts, [], [], '2027-01', stmts)).toEqual([]);
     expect(suggestInstallments([{ ...xiaomi, accountId: 'sav' }], accounts, [], [], '2026-11')).toEqual([]);
   });
 });

@@ -22,7 +22,7 @@ export function Checklist() {
   const items = state?.items ?? [];
   const paid = items.filter((i) => i.tick).length;
   const month = (cycle?.startDate ?? todayIso()).slice(0, 7);
-  const suggestions = suggestInstallments(d.txns, d.accounts, commitments, dismissed, month);
+  const suggestions = suggestInstallments(d.txns, d.accounts, commitments, dismissed, month, x.statements);
   const shown = new Set(items.map((i) => i.id));
   const offList = commitments.filter((c) => c.installment && c.amountSen && !shown.has(c.id) && cycle);
   const addSuggestion = async (s: InstallmentSuggestion) => {
@@ -71,7 +71,7 @@ export function Checklist() {
       {suggestions.map((s) => (
         <div class="card suggest" key={s.key}>
           <p class="small">
-            💡 Nampak ansuran dlm statement: <b>{s.name}</b> {s.n}/{s.installment.months} · {rm(s.amountSen)}/bulan · {d.accMap.get(s.accountId)?.name}. Tamat {monthLabel(installmentStatus(s.installment, s.amountSen, month).endMonth)}.
+            💡 Nampak ansuran dlm statement: <b>{s.name}</b> ({s.n}/{s.installment.months} dlm statement terakhir) · {rm(s.amountSen)}/bulan · {d.accMap.get(s.accountId)?.name}. Tamat {monthLabel(installmentStatus(s.installment, s.amountSen, month).endMonth)}.
           </p>
           <div class="row gap">
             <button class="btn small primary" onClick={() => addSuggestion(s)}>
