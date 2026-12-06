@@ -1,34 +1,30 @@
-// Parse OCR text of iPhone notification screenshots (Maybank2u push alerts) into provisional txns.
-// Pure: no IndexedDB. Tolerant to OCR noise, line breaks and truncation ("…" / "...").
-import type { Account } from './db';
+// Parse OCR text of a MAE "Transaction History" screenshot (one account) into provisional txns.
+// Pure: no IndexedDB. iOS OCR may order the two columns (description | amount) differently,
+// so three layouts are handled: amount after its lines, amount on the first line, amounts at the end.
+import type { Account, Txn } from './db';
 import { toSen } from './money';
 import { cleanMerchant } from './parse/util';
 
 export interface AlertTxn {
-  /** dedupe key: same notification in two screenshots -> same key */
+  /** dedupe key: same row in two screenshots -> same key */
   key: string;
   date: string; // YYYY-MM-DD
-  time: string; // HH:MM (24h) or ''
+  /** true when the row sat above the first date header and the date had to be inferred */
+  dateGuessed: boolean;
   amountSen: number; // negative = keluar
   merchant: string;
-  kind: 'card' | 'fpx';
-  /** what the alert says about the account, e.g. "Visa Ikhwan Petronas Gold" / "4664" */
-  cardHint: string;
-  last4: string; // may be partial ("466") when truncated, '' if unknown
-  /** best guess; '' = you pick */
-  accountId: string;
-  raw: string;
+  description: string;
 }
 
 export interface AlertParse {
   items: AlertTxn[];
-  /** blocks that look like bank alerts but didn't match a known format */
+  /** description lines that never got an amount (OCR missed a column) */
   unknown: string[];
-  /** date the screenshot was taken (from the Shortcut's "Tarikh:" line), or the fallback */
   baseDate: string;
+  /** best default account for this screenshot */
+  accountId: string;
 }
 
-const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const p2 = (n: number) => String(n).padStart(2, '0');
 const isoOf = (d: Date) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
@@ -36,135 +32,178 @@ const addDays = (iso: string, n: number) => {
   const [y, m, d] = iso.split('-').map(Number);
   return isoOf(new Date(y, m - 1, d + n));
 };
-const dow = (iso: string) => {
-  const [y, m, d] = iso.split('-').map(Number);
-  return new Date(y, m - 1, d).getDay();
-};
 
-/** "10:34 AM" -> "10:34", "5:10 PM" -> "17:10" */
-function to24(h: string, m: string, ap?: string): string {
-  let hh = Number(h) % 12;
-  if (!ap) hh = Number(h);
-  else if (/p/i.test(ap)) hh += 12;
-  return `${p2(hh)}:${m}`;
-}
-
-/** Normalise OCR: unify ellipsis/quotes, collapse whitespace, fix "RM 1 35.60"-style gaps. */
+/** Normalise OCR: unify quotes/dashes, collapse spaces, fix "RM 1 ,234 . 50"-style gaps. */
 export function normalise(text: string): string {
   return text
     .replace(/[‘’ʼ]/g, "'")
-    .replace(/…/g, '...')
+    .replace(/[−–—]/g, '-')
     .replace(/\r/g, '')
     .replace(/[ \t]+/g, ' ')
     .replace(/RM\s*(\d)/gi, 'RM$1')
     .replace(/(\d)\s*,\s*(\d{3})\b/g, '$1,$2')
-    .replace(/(\d)\s*\.\s*(\d{2})\b/g, '$1.$2');
+    .replace(/(\d)\s*\.\s*(\d{2})\b/g, '$1.$2')
+    .replace(/^0O /gm, '00 ')
+    .replace(/(\S)(-RM\d)/g, '$1 $2');
 }
 
-/** The Shortcut prepends "Tarikh: 2026-11-28" (screenshot date). */
-function readBaseDate(text: string, fallback: string): string {
-  const m = /Tarikh\s*:?\s*(\d{4})-(\d{2})-(\d{2})/i.exec(text);
-  return m ? `${m[1]}-${m[2]}-${m[3]}` : fallback;
-}
+const AMOUNT = /([+-])?\s*RM\s?([\d,]+\.\d{2})\s*$/i;
+/** Status bar, screen chrome and the Shortcut's date line. */
+const NOISE = /^(transactions?( x)?|tarikh\s*:.*|\d{1,2}[:.]\d{2}( ?[AP]M)?|[45]G|LTE|\d{1,3}%?|[x×]|filter|[^A-Za-z0-9]+)$/i;
+const TITLE = /^transaction history\b/i;
 
-/** iOS stamps: "Sat 10:34 AM", "Yesterday 5:10 PM", "10:34 AM" (today), "21/11/2026", "2h ago", "now". */
-function resolveStamp(block: string, base: string): { date: string; time: string } | null {
-  let m = /\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*\.?\s+(\d{1,2})[:.](\d{2})\s*(AM|PM)?/i.exec(block);
+function header(line: string, base: string): string | null {
+  if (/^today$/i.test(line)) return base;
+  if (/^yesterday$/i.test(line)) return addDays(base, -1);
+  const m = /^(?:[A-Za-z]{3},?\s+)?(\d{1,2})\s+([A-Za-z]{3})[a-z]*\.?\s+(\d{4})$/.exec(line);
   if (m) {
-    const want = DAYS.indexOf(m[1].slice(0, 3).toLowerCase());
-    let back = (dow(base) - want + 7) % 7;
-    if (back === 0) back = 7; // iOS shows only the time for today
-    return { date: addDays(base, -back), time: to24(m[2], m[3], m[4]) };
+    const mon = MONTHS.indexOf(m[2].toLowerCase()) + 1;
+    if (mon) return `${m[3]}-${p2(mon)}-${p2(Number(m[1]))}`;
   }
-  m = /\bYesterday\s*,?\s*(\d{1,2})[:.](\d{2})\s*(AM|PM)?/i.exec(block);
-  if (m) return { date: addDays(base, -1), time: to24(m[1], m[2], m[3]) };
-  m = /\b(\d{1,2})\/(\d{1,2})\/(\d{2,4})\b/.exec(block);
-  if (m) {
-    const y = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]);
-    return { date: `${y}-${p2(Number(m[2]))}-${p2(Number(m[1]))}`, time: '' };
-  }
-  m = /\b(\d{1,2})[:.](\d{2})\s*(AM|PM)\b/i.exec(block);
-  if (m) return { date: base, time: to24(m[1], m[2], m[3]) };
-  if (/\b(now|\d+\s*[mh]\s*ago)\b/i.test(block)) return { date: base, time: '' };
   return null;
 }
 
-const STOP = /\s+(with your|Did not perform|View your receipt|on \d{1,2} [A-Za-z]{3} \d{4})/i;
+/** Each new MAE row starts with one of these; used when OCR puts all amounts at the end of a day. */
+const ROW_START = /^(MBB CT|DUITNOW|IBG|FPX|JOMPAY|IBFT|INSTANT|TRANSFER|PAYMENT|CASH|ATM|POS|SALARY|PROFIT|00 |\d{10,}\b)/i;
 
-function cutMerchant(s: string): string {
-  return s.split(STOP)[0].replace(/\.{3}.*$/, '').replace(/[.\s]+$/, '').trim();
+/** "MBB CT ALI BIN ABU * nov26" -> "ALI BIN ABU"; "2612… P2633… * MAJLIS AMANAH" -> "MAJLIS AMANAH" */
+export function merchantOf(desc: string, firstLine = desc): string {
+  // OCR sometimes drops the "*" that ends the name onto its own line: then the name is the first line.
+  const src = desc.includes('*') ? desc : firstLine;
+  const parts = src
+    .replace(/^(MBB CT|DUITNOW QR|DUITNOW|IBG|FPX|JOMPAY|IBFT)\s+/i, '')
+    .split('*')
+    .map((p) =>
+      p
+        .split(/\s+/)
+        .filter((w) => !/\d{6,}/.test(w) && !/^(X{4}-?)+X*$/i.test(w) && !/^0+$/.test(w) && !/^QR\d+$/i.test(w))
+        .join(' ')
+        .trim(),
+    )
+    .filter((p) => /[A-Za-z]{3}/.test(p));
+  return cleanMerchant(parts[0] ?? desc);
 }
 
-/** Pick the account an alert belongs to. Last digits beat product words. */
-export function guessAccount(kind: AlertTxn['kind'], hint: string, last4: string, accounts: Account[]): string {
-  if (kind === 'fpx') {
-    const sav = accounts.filter((a) => a.bank === 'maybank' && (a.kind === 'savings' || a.kind === 'current'));
-    return sav.length === 1 ? sav[0].id : '';
-  }
-  const cards = accounts.filter((a) => a.bank === 'maybank' && a.kind === 'credit_card');
-  if (last4.length >= 3) {
-    const byNum = cards.filter((a) => a.last4.endsWith(last4) || a.last4.startsWith(last4));
-    if (byNum.length === 1) return byNum[0].id;
-  }
-  const words = hint.toUpperCase().split(/\W+/).filter((w) => w.length > 2);
-  if (!words.length) return '';
-  const scored = cards
-    .map((a) => ({ a, n: a.product.toUpperCase().split(/\W+/).filter((w) => words.includes(w)).length }))
-    .sort((x, y) => y.n - x.n);
-  return scored[0] && scored[0].n >= 2 && (scored.length === 1 || scored[1].n < scored[0].n) ? scored[0].a.id : '';
+interface Row {
+  lines: string[];
+  amountSen: number | null;
 }
+
+/**
+ * Turn one day's lines into rows, whatever order OCR gave the two columns in.
+ * Every amount is one row. The amount sits around the middle of its row, so the lines between two
+ * amounts are split where a new row starts (MBB CT, DUITNOW, 00, long ref…); lines before that
+ * continue the previous row. Special case: all amounts after all descriptions (column-by-column OCR).
+ */
+function rowsOf(lines: string[]): { rows: Row[]; unknown: string[] } {
+  const toks = lines.map((l) => {
+    const m = AMOUNT.exec(l);
+    if (!m) return { text: l, amt: null as number | null };
+    return { text: l.slice(0, m.index).trim(), amt: toSen(m[2]) * (m[1] === '-' ? -1 : 1) };
+  });
+  const anchors = toks.map((t, i) => (t.amt !== null ? i : -1)).filter((i) => i >= 0);
+  if (!anchors.length) return { rows: [], unknown: lines };
+
+  const first = anchors[0];
+  if (anchors.length > 1 && anchors.every((a, k) => a === first + k) && anchors.at(-1) === toks.length - 1 && first > 0) {
+    const blocks: string[][] = [];
+    for (const t of toks.slice(0, first)) {
+      if (!blocks.length || ROW_START.test(t.text)) blocks.push([t.text]);
+      else blocks[blocks.length - 1].push(t.text);
+    }
+    if (blocks.length === anchors.length) return { rows: blocks.map((b, k) => ({ lines: b, amountSen: toks[anchors[k]].amt })), unknown: [] };
+    return { rows: [], unknown: lines };
+  }
+
+  const rows: Row[] = anchors.map((a) => ({ lines: toks[a].text ? [toks[a].text] : [], amountSen: toks[a].amt }));
+  rows[0].lines.unshift(...toks.slice(0, first).map((t) => t.text));
+  for (let k = 0; k < anchors.length; k++) {
+    const gap = toks.slice(anchors[k] + 1, k + 1 < anchors.length ? anchors[k + 1] : toks.length).map((t) => t.text);
+    if (k + 1 >= anchors.length) {
+      rows[k].lines.push(...gap);
+      continue;
+    }
+    const nextInline = !!toks[anchors[k + 1]].text;
+    let j = gap.findIndex((l) => ROW_START.test(l));
+    if (j < 0) j = nextInline ? gap.length : 0; // no marker: before an inline amount = continuation; before a bare amount = next row
+    rows[k].lines.push(...gap.slice(0, j));
+    rows[k + 1].lines.unshift(...gap.slice(j));
+  }
+  return { rows, unknown: [] };
+}
+
+const defaultAccount = (accounts: Account[]) =>
+  accounts.find((a) => a.bank === 'maybank' && (a.kind === 'savings' || a.kind === 'current'))?.id ?? accounts.find((a) => a.bank === 'maybank')?.id ?? '';
 
 export function parseAlerts(text: string, accounts: Account[], today = isoOf(new Date())): AlertParse {
   const norm = normalise(text);
-  const baseDate = readBaseDate(norm, today);
-  // One block per notification: each starts at "Maybank2u" (the title). OCR may drop the colon.
-  const blocks = norm.split(/(?=Maybank\s?2u\b)/i).map((b) => b.trim()).filter((b) => /RM\d/.test(b));
+  const baseDate = /Tarikh\s*:?\s*(\d{4}-\d{2}-\d{2})/i.exec(norm)?.[1] ?? today;
+  const all = norm.split('\n').map((l) => l.trim()).filter(Boolean);
+  // Several screenshots in one paste: each starts at the "Transaction History" title. Parse each on its
+  // own, then union by key, so overlapping screenshots don't double rows.
+  const sections: string[][] = [];
+  for (const l of all) {
+    if (TITLE.test(l)) sections.push([]);
+    else if (sections.length) sections[sections.length - 1].push(l);
+  }
+  if (!sections.length) sections.push(all);
+
+  const byKey = new Map<string, AlertTxn>();
+  const unknown: string[] = [];
+  for (const sec of sections) {
+    const r = parseSection(sec.filter((l) => !NOISE.test(l)), baseDate);
+    unknown.push(...r.unknown);
+    for (const it of r.items) if (!byKey.has(it.key)) byKey.set(it.key, it);
+  }
+  // A row with a guessed date (top of a scrolled screenshot) that another screenshot shows under a real
+  // header is the same row: keep the real one.
+  const sure = [...byKey.values()].filter((i) => !i.dateGuessed);
+  for (const [k, it] of byKey) if (it.dateGuessed && sure.some((x) => x.amountSen === it.amountSen && x.merchant === it.merchant)) byKey.delete(k);
+  const items = [...byKey.values()].sort((a, b) => b.date.localeCompare(a.date));
+  return { items, unknown, baseDate, accountId: defaultAccount(accounts) };
+}
+
+function parseSection(lines: string[], baseDate: string): { items: AlertTxn[]; unknown: string[] } {
+  // Group by date header. Rows above the first header: "Today" if the first header is Yesterday,
+  // otherwise the day after it (a guess, flagged so you can check).
+  const groups: Array<{ date: string; guessed: boolean; lines: string[] }> = [];
+  let pending: string[] = [];
+  for (const l of lines) {
+    const h = header(l, baseDate);
+    if (h) {
+      if (!groups.length && pending.length) groups.push({ date: h === addDays(baseDate, -1) ? baseDate : addDays(h, 1), guessed: h !== addDays(baseDate, -1), lines: pending });
+      groups.push({ date: h, guessed: false, lines: [] });
+      pending = [];
+    } else if (groups.length) groups[groups.length - 1].lines.push(l);
+    else pending.push(l);
+  }
+  if (!groups.length && pending.length) groups.push({ date: baseDate, guessed: true, lines: pending });
+
   const items: AlertTxn[] = [];
   const unknown: string[] = [];
-  const seen = new Set<string>();
-
-  for (const block of blocks) {
-    const flat = block.replace(/\s*\n\s*/g, ' ');
-    const card = /You'?ve just spent RM([\d,]+\.\d{2}) at (.+)/i.exec(flat);
-    const fpx = /Successful payment of RM([\d,]+\.\d{2}) to (.+?) on (\d{1,2}) ([A-Za-z]{3}) (\d{4})(?: (\d{1,2}):(\d{2}))?/i.exec(flat);
-    let it: Omit<AlertTxn, 'key' | 'accountId'> | null = null;
-
-    if (fpx) {
-      const mon = MONTHS.indexOf(fpx[4].toLowerCase()) + 1;
-      it = {
-        date: `${fpx[5]}-${p2(mon)}-${p2(Number(fpx[3]))}`,
-        time: fpx[6] ? `${p2(Number(fpx[6]))}:${fpx[7]}` : '',
-        amountSen: -toSen(fpx[1]),
-        merchant: cleanMerchant(cutMerchant(fpx[2])),
-        kind: 'fpx',
-        cardHint: '',
-        last4: '',
-        raw: flat,
-      };
-    } else if (card) {
-      const stamp = resolveStamp(flat, baseDate);
-      const rest = card[2];
-      const withYour = /with your (.+?)(?: ending (\d{1,4}))?(?:\.{3}|\.|$)/i.exec(rest);
-      it = {
-        date: stamp?.date ?? baseDate,
-        time: stamp?.time ?? '',
-        amountSen: -toSen(card[1]),
-        // long addresses after the shop name: keep the part before the first comma
-        merchant: cleanMerchant(cutMerchant(rest).split(',')[0]).replace(/\s+MY$/, ''),
-        kind: 'card',
-        cardHint: withYour ? withYour[1].replace(/\s+ending.*$/i, '').trim() : '',
-        last4: withYour?.[2] ?? '',
-        raw: flat,
-      };
+  const seen = new Map<string, number>();
+  for (const g of groups) {
+    const r = rowsOf(g.lines);
+    unknown.push(...r.unknown);
+    for (const row of r.rows) {
+      const description = row.lines.join(' ').replace(/\s+/g, ' ').trim();
+      if (row.amountSen === null || !description) {
+        if (description) unknown.push(description);
+        continue;
+      }
+      const merchant = merchantOf(description, row.lines[0]);
+      // identical rows on the same day (2 kopi RM5) stay separate within one screenshot
+      const base = `${g.date}|${row.amountSen}|${merchant.slice(0, 12)}`;
+      const k = (seen.get(base) ?? 0) + 1;
+      seen.set(base, k);
+      items.push({ key: `${base}|${k}`, date: g.date, dateGuessed: g.guessed, amountSen: row.amountSen, merchant, description });
     }
-    if (!it || Number.isNaN(it.amountSen)) {
-      unknown.push(flat);
-      continue;
-    }
-    const key = `${it.date}|${it.time}|${it.amountSen}|${it.merchant.slice(0, 10)}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    items.push({ ...it, key, accountId: guessAccount(it.kind, it.cardHint, it.last4, accounts) });
   }
-  return { items, unknown, baseDate };
+  return { items, unknown };
+}
+
+/** Rows already covered by an imported statement (same account + amount, within a day). */
+export function alreadyInStatement(a: Pick<AlertTxn, 'date' | 'amountSen'>, accountId: string, txns: Txn[]): boolean {
+  const day = 86_400_000;
+  return txns.some((t) => t.statementId !== 'alert' && t.accountId === accountId && t.amountSen === a.amountSen && Math.abs(Date.parse(t.date) - Date.parse(a.date)) <= day);
 }

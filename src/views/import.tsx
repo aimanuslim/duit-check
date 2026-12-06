@@ -40,7 +40,7 @@ export function Import() {
           📄 Statement PDF
         </button>
         <button role="tab" aria-selected={tab === 'alert'} class={tab === 'alert' ? 'on' : ''} onClick={() => setTab('alert')}>
-          📋 Alert
+          📱 MAE
         </button>
       </div>
       {tab === 'pdf' ? <PdfImport /> : <AlertImport />}

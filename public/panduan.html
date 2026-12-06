@@ -52,7 +52,7 @@
       <nav class="cats" aria-label="Topik">
         <a href="#mula"><svg class="ic"><use href="#i-start" /></svg><span><b>Mula</b><small>Install & first run</small></span></a>
         <a href="#import"><svg class="ic"><use href="#i-upload" /></svg><span><b>Import</b><small>Masukkan statement PDF</small></span></a>
-        <a href="#alert"><svg class="ic"><use href="#i-bell" /></svg><span><b>Alert (screenshot)</b><small>Masuk transaksi harian</small></span></a>
+        <a href="#alert"><svg class="ic"><use href="#i-bell" /></svg><span><b>Transaksi harian</b><small>Screenshot MAE</small></span></a>
         <a href="#cycle"><svg class="ic"><use href="#i-wallet" /></svg><span><b>Cycle & checklist</b><small>Berapa boleh belanja</small></span></a>
         <a href="#overview"><svg class="ic"><use href="#i-chart" /></svg><span><b>Overview</b><small>Faham nombor2 tu</small></span></a>
         <a href="#kategori"><svg class="ic"><use href="#i-tag" /></svg><span><b>Kategori & rule</b><small>Susun auto</small></span></a>
@@ -129,11 +129,11 @@
       </section>
 
       <section id="alert" class="doc" data-search>
-        <h2><svg class="ic"><use href="#i-bell" /></svg>Alert harian (screenshot notification)</h2>
-        <p>Statement PDF keluar sebulan sekali. Nak tengok belanja <b>hari ni</b>? Masukkan notification Maybank2u guna screenshot. iPhone x bagi mana2 app baca notification bank secara auto, so ni cara paling dekat.</p>
+        <h2><svg class="ic"><use href="#i-bell" /></svg>Transaksi harian (screenshot MAE)</h2>
+        <p>Statement PDF keluar sebulan sekali. Nak tengok belanja <b>hari ni</b>? Screenshot senarai transaksi dalam app MAE, dan app ni baca teks dia.</p>
         <div class="note">
           <svg class="ic"><use href="#i-alert" /></svg>
-          <p>Buat masa ni disokong: <b>Maybank2u</b> "Card Transaction" (kad) dan "FPX Payments" (akaun). AmBank akan datang.</p>
+          <p>Buat masa ni: <b>Maybank (MAE) → Transaction History</b>. AmBank akan datang.</p>
         </div>
         <h3>Setup Shortcut (sekali je)</h3>
         <ol>
@@ -145,26 +145,28 @@
           <li>Tambah <b>Text</b>, isi: <code>Tarikh: </code>[Formatted Date], enter baris baru, [Text from Image].</li>
           <li>Tambah <b>Copy to Clipboard</b> (input: Text tadi).</li>
         </ol>
-        <p class="muted">Nama action mungkin berbeza sikit ikut versi iOS. Baris "Tarikh" penting — notification kad cuma tulis "Sat 10:34 AM", so app kira hari tu dari tarikh screenshot. Kalau x ada, app guna tarikh hari ni.</p>
+        <p class="muted">Nama action mungkin berbeza sikit ikut versi iOS. Baris "Tarikh" penting — MAE tulis "Yesterday", so app kira hari tu dari tarikh screenshot. Kalau x ada, app guna tarikh hari ni.</p>
         <h3>Guna harian</h3>
         <ol>
-          <li>Buka Notification Center. <b>Expand</b> stack Maybank2u dulu (tekan stack tu) supaya ayat x terpotong.</li>
-          <li>Screenshot → tekan thumbnail → <b>Share</b> → <b>Duit Check alert</b>.</li>
-          <li>Buka Duit Check → <b>Import</b> → tab <b>📋 Alert</b> → <b>Tampal dari clipboard</b> (iOS tanya "Allow Paste" — tekan Allow).</li>
+          <li>MAE → pilih akaun (cth Savers) → <b>Transaction History</b>.</li>
+          <li>Screenshot (boleh banyak kalau nak scroll) → tekan thumbnail → <b>Share</b> → <b>Duit Check alert</b>.</li>
+          <li>Buka Duit Check → <b>Import</b> → tab <b>📱 MAE</b> → <b>Tampal dari clipboard</b> (iOS tanya "Allow Paste" — tekan Allow).</li>
+          <li>Pastikan <b>"Screenshot ni dari akaun"</b> betul (satu screenshot = satu akaun).</li>
           <li>Semak senarai:
             <ul>
-              <li><b>✅ Sedia</b> — app dah kenal akaun (dari nama kad / 3–4 digit akhir).</li>
-              <li><b>❓ Pilih akaun</b> — ayat kad terpotong (cth alamat merchant panjang). Pilih sendiri, atau set sekali gus utk semua yg kosong.</li>
-              <li><b>↺ Dah disimpan</b> — notification sama dari screenshot lain. Di-skip.</li>
+              <li><b>✅ Sedia</b> — tarikh dari header ("Yesterday", "4 Dec 2026").</li>
+              <li><b>❓ Tarikh agak</b> — baris kat atas sekali screenshot yg dah di-scroll (header dia x nampak). Betulkan tarikh kalau salah.</li>
+              <li><b>📄 Dah ada dlm statement</b> — amaun & tarikh sama dgn statement yg dah diimport. X ditick supaya x kira 2 kali.</li>
+              <li><b>↺ Dah disimpan</b> — dari screenshot lain sebelum ni. Di-skip.</li>
             </ul>
           </li>
           <li><b>Simpan</b>. Ada butang <b>Undo</b> kalau tersilap.</li>
         </ol>
         <h3>Transaksi sementara ⏳</h3>
         <ul>
-          <li>Dikira terus dalam Overview & Zakat, dan rule kategori jalan macam biasa.</li>
+          <li>Dikira terus dalam Overview, Cycle & Zakat, dan rule kategori jalan macam biasa (cth "VISA ISLAMIC" → Pindahan).</li>
           <li>Bila statement PDF bulan tu diimport, setiap ⏳ dipadankan dengan baris statement (akaun sama, amaun sama, ±3 hari) dan <b>diganti</b>. Kategori yg kau set sendiri & nota kekal.</li>
-          <li>⏳ yg x jumpa padanan kekal dalam senarai — semak kat <b>Transaksi</b> (ikon ⏳), buang kalau salah (cth OCR silap baca amaun).</li>
+          <li>⏳ yg x jumpa padanan kekal dalam senarai — semak kat <b>Transaksi</b> (ikon ⏳), buang kalau salah.</li>
         </ul>
       </section>
 
@@ -388,12 +390,12 @@
           <p>Data x sync auto (takde server). Export backup dari phone A, import dengan <b>Merge</b> kat phone B.</p>
         </details>
         <details data-search>
-          <summary>Kenapa app x baca notification bank terus?</summary>
-          <p>iPhone x bagi app lain (termasuk Shortcuts & web app) baca notification dari app MAE / AmOnline. Screenshot + Shortcut ialah satu-satunya jalan tanpa bagi password bank kat sesiapa.</p>
+          <summary>Kenapa kena screenshot? Takde cara auto?</summary>
+          <p>Maybank & AmBank x bagi individu API utk tarik transaksi, dan iPhone x bagi app lain baca app MAE. Screenshot + Shortcut ialah cara paling laju tanpa bagi password bank kat sesiapa.</p>
         </details>
         <details data-search>
-          <summary>Alert aku tunjuk "x dikenali"</summary>
-          <p>Notification tu jenis lain (cth DuitNow masuk) atau OCR rosak. Buka bahagian "x dikenali" dalam senarai, copy teks tu, dan hantar kat developer supaya format tu boleh ditambah.</p>
+          <summary>Ada baris "x dapat dipadankan dgn amaun"</summary>
+          <p>OCR x nampak amaun untuk baris tu (kadang2 bila screenshot terpotong). Screenshot semula dgn baris tu penuh, atau tambah manual guna + Belanja kat tab Cycle.</p>
         </details>
         <details data-search>
           <summary>Lupa passphrase backup</summary>

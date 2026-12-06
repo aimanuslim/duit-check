@@ -28,7 +28,7 @@ export function Txns({ query }: { query: string }) {
     );
   }, [d, query, search]);
   if (!d) return null;
-  const title = q.get('src') === 'pending' ? '⏳ Sementara (dari alert)' : cat ? (cat === 'none' ? '❓ Belum kategori' : catLabel(d.catMap.get(cat))) : 'Transaksi';
+  const title = q.get('src') === 'pending' ? '⏳ Sementara (dari MAE)' : cat ? (cat === 'none' ? '❓ Belum kategori' : catLabel(d.catMap.get(cat))) : 'Transaksi';
   const sum = rows.reduce((s, t) => s + t.amountSen, 0);
   const cur = open ? d.txns.find((t) => t.id === open) : undefined;
 
@@ -47,7 +47,7 @@ export function Txns({ query }: { query: string }) {
           <li key={t.id} class="tap txn" onClick={() => setOpen(t.id)}>
             <div class="row between">
               <strong class="ellipsis">
-                {isPending(t) && <span title="Sementara: dari alert, tunggu statement">⏳ </span>}
+                {isPending(t) && <span title="Sementara: dari screenshot / manual, tunggu statement">⏳ </span>}
                 {t.merchant || t.description}
               </strong>
               <Money sen={t.amountSen} />
@@ -157,7 +157,7 @@ function TxnSheet(props: { t: Txn; d: AllData; onClose: () => void; onDone: (msg
         )}
         {isPending(t) && (
           <>
-            <p class="small muted">⏳ Sementara (dari alert). Akan diganti auto bila statement bulan ni diimport.</p>
+            <p class="small muted">⏳ Sementara (dari MAE). Akan diganti auto bila statement bulan ni diimport.</p>
             <button
               class="btn danger-ghost block"
               onClick={async () => {
@@ -166,7 +166,7 @@ function TxnSheet(props: { t: Txn; d: AllData; onClose: () => void; onDone: (msg
                 props.onDone('Transaksi sementara dibuang');
               }}
             >
-              Buang entri alert ni
+              Buang transaksi sementara ni
             </button>
           </>
         )}

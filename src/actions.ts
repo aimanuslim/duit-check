@@ -72,18 +72,21 @@ async function absorbPending(real: Txn[]): Promise<number> {
   return pairs.size;
 }
 
-/** Save checked alert rows as provisional txns. Returns ids (for undo). Rows already saved are skipped. */
-export async function saveAlerts(items: AlertTxn[]): Promise<string[]> {
+/** Id a MAE row gets when saved (also used to show "dah disimpan" in the preview). */
+export const alertTxnId = (accountId: string, key: string) => `${ALERT_STATEMENT}:${accountId}|${key}`;
+
+/** Save checked MAE rows (one account per screenshot) as provisional txns. Returns ids (for undo). Rows already saved are skipped. */
+export async function saveAlerts(items: AlertTxn[], accountId: string): Promise<string[]> {
+  if (!accountId) return [];
   const existing = new Set((await listTxns()).map((t) => t.id));
   const now = Date.now();
   const txns: Txn[] = items
-    .filter((a) => a.accountId)
     .map((a) => ({
-      id: `${ALERT_STATEMENT}:${a.key}`,
+      id: alertTxnId(accountId, a.key),
       statementId: ALERT_STATEMENT,
-      accountId: a.accountId,
+      accountId,
       date: a.date,
-      description: `${a.kind === 'fpx' ? 'FPX' : 'Kad'} · ${a.merchant}${a.time ? ` · ${a.time}` : ''} (alert)`,
+      description: `${a.description} (MAE)`,
       merchant: a.merchant,
       amountSen: a.amountSen,
       balanceSen: null,

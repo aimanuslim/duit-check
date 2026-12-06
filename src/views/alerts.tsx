@@ -1,41 +1,38 @@
 import { useState } from 'preact/hooks';
-import { saveAlerts, undoAlerts } from '../actions';
-import { parseAlerts, type AlertParse, type AlertTxn } from '../alerts';
-import { ALERT_STATEMENT, isPending } from '../db';
-import { rm } from '../money';
-import { Toast, shortDate, useData } from '../ui';
+import { alertTxnId, saveAlerts, undoAlerts } from '../actions';
+import { alreadyInStatement, parseAlerts, type AlertTxn } from '../alerts';
+import { isPending } from '../db';
+import { Money, Toast, shortDate, useData } from '../ui';
 
 interface Row extends AlertTxn {
   on: boolean;
-  dup: boolean;
 }
 
-/** Paste OCR text from the iOS Shortcut -> review -> save as provisional (⏳) txns. */
+/** Paste OCR text of a MAE "Transaction History" screenshot -> review -> save as provisional (⏳) txns. */
 export function AlertImport() {
   const [d, reload] = useData();
   const [text, setText] = useState('');
   const [rows, setRows] = useState<Row[] | null>(null);
+  const [acc, setAcc] = useState('');
   const [unknown, setUnknown] = useState<string[]>([]);
   const [base, setBase] = useState('');
   const [err, setErr] = useState('');
   const [toast, setToast] = useState<{ text: string; undo?: string[] } | null>(null);
   if (!d) return null;
 
-  const cards = d.accounts;
-  const saved = new Set(d.txns.filter(isPending).map((t) => t.id));
-  const pendingCount = saved.size;
+  const savedIds = new Set(d.txns.filter(isPending).map((t) => t.id));
+  const pendingCount = savedIds.size;
+  const statusOf = (r: Row) => (savedIds.has(alertTxnId(acc, r.key)) ? 'saved' : alreadyInStatement(r, acc, d.txns) ? 'statement' : 'new');
 
   const read = (src: string) => {
     setErr('');
-    const r: AlertParse = parseAlerts(src, d.accounts);
+    const r = parseAlerts(src, d.accounts);
+    const account = acc || r.accountId;
+    setAcc(account);
     setBase(r.baseDate);
     setUnknown(r.unknown);
-    const list = r.items.map((i) => {
-      const dup = saved.has(`${ALERT_STATEMENT}:${i.key}`);
-      return { ...i, dup, on: !dup && !!i.accountId };
-    });
-    setRows(list);
-    if (!list.length && !r.unknown.length) setErr('Takde alert Maybank2u dalam teks ni. Pastikan Shortcut copy teks dari screenshot notification.');
+    setRows(r.items.map((i) => ({ ...i, on: !savedIds.has(alertTxnId(account, i.key)) && !alreadyInStatement(i, account, d.txns) })));
+    if (!r.items.length) setErr('Takde transaksi jumpa. Pastikan screenshot dari MAE → akaun → Transaction History, dan Shortcut copy teks dia.');
   };
 
   const paste = async () => {
@@ -49,21 +46,20 @@ export function AlertImport() {
   };
 
   const set = (i: number, patch: Partial<Row>) => setRows((rs) => rs!.map((r, j) => (j === i ? { ...r, ...patch } : r)));
-  const chosen = rows?.filter((r) => r.on && r.accountId && !r.dup) ?? [];
-  const missing = rows?.filter((r) => !r.dup && !r.accountId).length ?? 0;
+  const chosen = rows?.filter((r) => r.on && statusOf(r) !== 'saved') ?? [];
 
   const save = async () => {
-    const ids = await saveAlerts(chosen);
+    const ids = await saveAlerts(chosen, acc);
     setRows(null);
     setText('');
     reload();
     setToast({ text: `⏳ ${ids.length} transaksi sementara disimpan`, undo: ids });
   };
 
-  if (!cards.length)
+  if (!d.accounts.length)
     return (
       <div class="card">
-        <p>Import sekurang-kurangnya satu statement PDF dulu (Savers + kad), supaya app kenal akaun kau sebelum baca alert.</p>
+        <p>Import sekurang-kurangnya satu statement PDF dulu, supaya app kenal akaun kau sebelum baca screenshot MAE.</p>
       </div>
     );
 
@@ -71,14 +67,14 @@ export function AlertImport() {
     <>
       <div class="card form">
         <p class="small muted">
-          Screenshot notification Maybank2u → Share → Shortcut <b>Duit Check alert</b> → buka app → tekan butang bawah. <a href="/panduan.html#alert">Cara setup Shortcut</a>
+          MAE → pilih akaun → <b>Transaction History</b> → screenshot → Share → Shortcut <b>Duit Check alert</b> → buka app → tekan butang bawah. <a href="/panduan.html#alert">Cara setup</a>
         </p>
         <button class="btn primary block" onClick={paste}>
           📋 Tampal dari clipboard
         </button>
         <details>
           <summary class="small muted">Atau paste / edit teks sendiri</summary>
-          <textarea rows={6} value={text} onInput={(e) => setText((e.target as HTMLTextAreaElement).value)} aria-label="Teks alert" />
+          <textarea rows={6} value={text} onInput={(e) => setText((e.target as HTMLTextAreaElement).value)} aria-label="Teks screenshot" />
           <button class="btn block" disabled={!text.trim()} onClick={() => read(text)}>
             Baca
           </button>
@@ -96,64 +92,53 @@ export function AlertImport() {
         </a>
       )}
 
-      {rows && (
+      {rows && rows.length > 0 && (
         <div class="card form">
           <div class="row between">
-            <h3>{rows.length} alert jumpa</h3>
-            <small class="muted">tarikh screenshot {shortDate(base)}</small>
+            <h3>{rows.length} transaksi jumpa</h3>
+            <small class="muted">screenshot {shortDate(base)}</small>
           </div>
-          {missing > 0 && (
-            <label class="field">
-              <span>❓ {missing} alert x nampak kad (terpotong). Set akaun utk semua yg kosong:</span>
-              <select
-                value=""
-                onChange={(e) => {
-                  const v = (e.target as HTMLSelectElement).value;
-                  setRows((rs) => rs!.map((r) => (!r.dup && !r.accountId ? { ...r, accountId: v, on: true } : r)));
-                }}
-              >
-                <option value="">— pilih —</option>
-                {cards.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
+          <label class="field">
+            <span>Screenshot ni dari akaun</span>
+            <select value={acc} onChange={(e) => setAcc((e.target as HTMLSelectElement).value)}>
+              {d.accounts.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </select>
+          </label>
           <ul class="list alerts">
-            {rows.map((r, i) => (
-              <li key={r.key} class={r.dup ? 'dim' : ''}>
-                <label class="check">
-                  <input type="checkbox" checked={r.on && !r.dup} disabled={r.dup || !r.accountId} onChange={(e) => set(i, { on: (e.target as HTMLInputElement).checked })} aria-label={`Simpan ${r.merchant}`} />
-                  <span class="grow">
-                    <span class="row between">
-                      <b>{r.merchant || '(merchant x terbaca)'}</b>
-                      <span class="money out">{rm(r.amountSen)}</span>
+            {rows.map((r, i) => {
+              const st = statusOf(r);
+              return (
+                <li key={r.key} class={st === 'saved' ? 'dim' : ''}>
+                  <label class="check">
+                    <input type="checkbox" checked={r.on && st !== 'saved'} disabled={st === 'saved'} onChange={(e) => set(i, { on: (e.target as HTMLInputElement).checked })} aria-label={`Simpan ${r.merchant}`} />
+                    <span class="grow">
+                      <span class="row between">
+                        <b>{r.merchant}</b>
+                        <Money sen={r.amountSen} />
+                      </span>
+                      <small class="muted">{r.description}</small>
+                      <span class="status">
+                        {st === 'saved' ? '↺ Dah disimpan sebelum ni' : st === 'statement' ? '📄 Dah ada dlm statement — x ditick' : r.dateGuessed ? '❓ Tarikh agak — semak' : '✅ Sedia'}
+                      </span>
                     </span>
-                    <small class="muted">
-                      {shortDate(r.date)}
-                      {r.time && ` · ${r.time}`} · {r.kind === 'fpx' ? 'FPX' : `Kad${r.cardHint ? ` ${r.cardHint}` : ''}${r.last4 ? ` ·${r.last4}` : ''}`}
-                    </small>
-                    <span class="status">{r.dup ? '↺ Dah disimpan sebelum ni' : r.accountId ? '✅ Sedia' : '❓ Pilih akaun'}</span>
-                  </span>
-                </label>
-                {!r.dup && (
-                  <select value={r.accountId} onChange={(e) => set(i, { accountId: (e.target as HTMLSelectElement).value, on: true })} aria-label="Akaun">
-                    <option value="">❓ Pilih akaun</option>
-                    {cards.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </li>
-            ))}
+                  </label>
+                  {st !== 'saved' && (
+                    <label class="field">
+                      <span>Tarikh{r.dateGuessed ? ' (agak2: baris ni atas header pertama)' : ''}</span>
+                      <input type="date" value={r.date} onInput={(e) => set(i, { date: (e.target as HTMLInputElement).value, dateGuessed: false })} />
+                    </label>
+                  )}
+                </li>
+              );
+            })}
           </ul>
           {unknown.length > 0 && (
             <details>
-              <summary class="small warn">⚠️ {unknown.length} notification x dikenali (format baru / OCR rosak)</summary>
+              <summary class="small warn">⚠️ {unknown.length} baris x dapat dipadankan dgn amaun</summary>
               {unknown.map((u, i) => (
                 <p class="small muted raw" key={i}>
                   {u}
@@ -161,10 +146,10 @@ export function AlertImport() {
               ))}
             </details>
           )}
-          <button class="btn primary block" disabled={!chosen.length} onClick={save}>
+          <button class="btn primary block" disabled={!chosen.length || !acc} onClick={save}>
             Simpan {chosen.length} transaksi sementara
           </button>
-          <p class="small muted">⏳ Sementara = dikira dalam Overview & Zakat sekarang, dan diganti auto bila statement PDF bulan tu diimport (kategori yg kau set kekal).</p>
+          <p class="small muted">⏳ Sementara = dikira dalam Overview, Cycle & Zakat sekarang, dan diganti auto bila statement PDF bulan tu diimport (kategori yg kau set kekal).</p>
         </div>
       )}
       {toast && (

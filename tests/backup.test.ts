@@ -75,10 +75,10 @@ describe('backup', () => {
   it('alert entries are replaced by the matching statement row, keeping your category', async () => {
     await importStatement(parseLines(maybankSavingsLines)); // creates the savings account
     await deleteStatement((await listStatements())[0].id);
-    const alerts = parseAlerts('Maybank2u: FPX Payments\nSuccessful payment of RM100.00 to SYARIKAT AIR on 1 Oct 2026 10:00:00.', await listAccounts());
-    expect(alerts.items[0].accountId).toBe('maybank:savings:1234');
-    const ids = await saveAlerts(alerts.items);
-    expect(await saveAlerts(alerts.items)).toEqual([]); // same alert twice -> skipped
+    const alerts = parseAlerts('Transaction History\n1 Oct 2026\nFPX SYARIKAT AIR *\n-RM 100.00', await listAccounts());
+    expect(alerts.accountId).toBe('maybank:savings:1234');
+    const ids = await saveAlerts(alerts.items, alerts.accountId);
+    expect(await saveAlerts(alerts.items, alerts.accountId)).toEqual([]); // same screenshot twice -> skipped
     const keluarga = (await listCategories()).find((c) => c.name === 'Keluarga')!;
     await setCategory(ids[0], keluarga.id);
 
@@ -92,8 +92,8 @@ describe('backup', () => {
   it('an alert txn can move to another account; a statement txn cannot', async () => {
     await importStatement(parseLines(maybankSavingsLines));
     await importStatement(parseLines(ambankCardLines));
-    const a = parseAlerts('Maybank2u: FPX Payments\nSuccessful payment of RM9.00 to KEDAI on 2 Nov 2026 10:00:00.', await listAccounts());
-    const [id] = await saveAlerts(a.items);
+    const a = parseAlerts('Transaction History\n2 Nov 2026\nFPX KEDAI *\n-RM 9.00', await listAccounts());
+    const [id] = await saveAlerts(a.items, a.accountId);
     const before = (await listTxns()).find((t) => t.id === id)!;
     await moveAlertTxn(before, 'ambank:credit_card:1111');
     expect((await listTxns()).find((t) => t.id === id)!.accountId).toBe('ambank:credit_card:1111');
@@ -104,8 +104,8 @@ describe('backup', () => {
 
   it('undo removes saved alerts', async () => {
     await importStatement(parseLines(maybankSavingsLines));
-    const a = parseAlerts('Maybank2u: FPX Payments\nSuccessful payment of RM9.00 to KEDAI on 2 Nov 2026 10:00:00.', await listAccounts());
-    const ids = await saveAlerts(a.items);
+    const a = parseAlerts('Transaction History\n2 Nov 2026\nFPX KEDAI *\n-RM 9.00', await listAccounts());
+    const ids = await saveAlerts(a.items, a.accountId);
     await undoAlerts(ids);
     expect((await listTxns()).filter(isPending)).toHaveLength(0);
   });

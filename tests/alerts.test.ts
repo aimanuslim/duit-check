@@ -1,77 +1,186 @@
 import { describe, expect, it } from 'vitest';
-import { parseAlerts } from '../src/alerts';
-import type { Account } from '../src/db';
+import { alreadyInStatement, merchantOf, parseAlerts } from '../src/alerts';
+import type { Account, Txn } from '../src/db';
 import { matchPending } from '../src/engine';
-import type { Txn } from '../src/db';
 
-const acc = (id: string, kind: Account['kind'], product: string, last4: string): Account => ({ id, bank: 'maybank', kind, name: id, product, last4, holderRole: 'P', parentId: null, createdAt: 0, updatedAt: 0 });
-const accounts = [
-  acc('visa', 'credit_card', 'VISA IKHWAN GOLD', '9999'),
-  acc('amex', 'credit_card', 'AMERICAN EXPRESS IKHWAN', '0001'),
-  acc('sav', 'savings', 'PERSONAL SAVER-i', '1234'),
+const acc = (id: string, kind: Account['kind']): Account => ({ id, bank: 'maybank', kind, name: id, product: id, last4: '1234', holderRole: 'P', parentId: null, createdAt: 0, updatedAt: 0 });
+const accounts = [acc('visa', 'credit_card'), acc('sav', 'savings')];
+
+const EXPECTED = [
+  ['2026-12-06', -1500, 'SURAU AL-MANAR PRES'],
+  ['2026-12-05', -78485, 'SITI BINTI ALI'],
+  ['2026-12-05', -209377, 'ALI BIN ABU'],
+  ['2026-12-05', -81527, 'AMERICAN EXPRESS IS'],
+  ['2026-12-05', -339422, 'VISA ISLAMIC'],
+  ['2026-12-05', -40000, 'MAJLIS AMANAH'],
+  ['2026-12-04', -74800, 'ALI BIN ABU'],
+  ['2026-12-04', -600, 'MOHD BIN HARU'],
+  ['2026-12-04', -1500, 'PERSATUAN IBU BAPA'],
 ];
 
-// Shaped like iOS "Extract Text from Image" output of a stacked Notification Center screenshot.
-const stacked = `Tarikh: 2026-11-30
-Maybank2u: Card Tr... Sat 5:10 PM
-You've just spent RM 22.00 at
-LLAOLLAO-AEON SHAH ALAM
-SHAH ALAM MY with your Visa
-Ikhwan Petronas Gold ending 999...
-Maybank2u: FPX P... Sat 11:55 AM
-Successful payment of RM39.60 to
-TIKTOK SHO on 28 Nov 2026
-11:55:00. Did not perform this
-transaction? Please call 03-5891...
-Maybank2u: Card T... Sat 10:34 AM
-You've just spent RM 135.60 at
-WATSON'S SEKSYEN 13 SHAH
-SELANGOR MY with your Visa
-Ikhwan Petronas Gold ending 999...
-Maybank2u: Card Tr... Sat 6:50 AM
-You've just spent RM 33.33 at
-LAZADA-EC LEVEL 22, MENARA
-WORLDWIDE NO. 198, JALAN
-BUKIT BINTANG KUALA LUMPUR...`;
+// Layout A: each row's lines, then its amount (OCR reads row by row).
+const rowByRow = `Tarikh: 2026-12-06
+11:14
+4G
+66
+Transactions
+Transaction History
+DUITNOW QR SURAU AL-MANAR
+PRES* QR88346514
+-RM 15.00
+Yesterday
+MBB CT SITI BINTI ALI*
+nov26
+-RM 784.85
+MBB CT ALI BIN ABU *
+nov26
+-RM 2,093.77
+00 AMERICAN EXPRESS IS* XXXX-
+XXXX-XXXX
+-RM 815.27
+00 VISA ISLAMIC * XXXX-XXXX-
+XXXX
+-RM 3,394.22
+2612050703570220
+P26339254361056 * MAJLIS
+AMANAH
+-RM 400.00
+4 Dec 2026
+MBB CT ALI BIN ABU *
+dec26
+-RM 748.00
+DUITNOW QR MOHD BIN
+HARU* QR83858708
+-RM 6.00
+MBB CT PERSATUAN IBU BAPA *
+infaq
+-RM 15.00`;
 
-describe('alert parser', () => {
-  const r = parseAlerts(stacked, accounts, '2026-12-01');
-  it('reads every notification, newest first as shown', () => {
-    expect(r.baseDate).toBe('2026-11-30');
-    expect(r.items.map((i) => [i.date, i.time, i.amountSen, i.merchant, i.accountId])).toEqual([
-      ['2026-11-28', '17:10', -2200, 'LLAOLLAO-AEON SHAH ALAM SHAH ALAM', 'visa'],
-      ['2026-11-28', '11:55', -3960, 'TIKTOK SHO', 'sav'],
-      ['2026-11-28', '10:34', -13560, "WATSON'S SEKSYEN 13 SHAH SELANGOR", 'visa'],
-      ['2026-11-28', '06:50', -3333, 'LAZADA-EC LEVEL 22', ''], // card line cut off: you pick
-    ]);
+// Layout B: amount on the same line as the row's first line.
+const inline = rowByRow.replace(/\n(-RM [\d,.]+)/g, ' $1').replace(/^(.*)\n(.*) (-RM [\d,.]+)$/gm, '$1 $3\n$2');
+
+// Layout C: within each day, all descriptions first, then all amounts (OCR reads column by column).
+const columns = `Tarikh: 2026-12-06
+Transaction History
+DUITNOW QR SURAU AL-MANAR
+PRES* QR88346514
+-RM 15.00
+Yesterday
+MBB CT SITI BINTI ALI*
+nov26
+MBB CT ALI BIN ABU *
+nov26
+00 AMERICAN EXPRESS IS* XXXX-
+XXXX-XXXX
+00 VISA ISLAMIC * XXXX-XXXX-
+XXXX
+2612050703570220
+P26339254361056 * MAJLIS
+AMANAH
+-RM 784.85
+-RM 2,093.77
+-RM 815.27
+-RM 3,394.22
+-RM 400.00
+4 Dec 2026
+MBB CT ALI BIN ABU *
+dec26
+DUITNOW QR MOHD BIN
+HARU* QR83858708
+MBB CT PERSATUAN IBU BAPA *
+infaq
+-RM 748.00
+-RM 6.00
+-RM 15.00`;
+
+const view = (t: string) => parseAlerts(t, accounts, '2026-12-07').items.map((i) => [i.date, i.amountSen, i.merchant]);
+
+describe('MAE transaction history parser', () => {
+  it('layout A (row by row)', () => {
+    const r = parseAlerts(rowByRow, accounts, '2026-12-07');
+    expect(r.baseDate).toBe('2026-12-06');
+    expect(r.accountId).toBe('sav');
+    expect(r.items.map((i) => [i.date, i.amountSen, i.merchant])).toEqual(EXPECTED);
+    expect(r.unknown).toEqual([]);
+    expect(r.items[0].dateGuessed).toBe(false); // above "Yesterday" = today
+  });
+  it('layout B (amount on the first line)', () => {
+    expect(inline).toContain('MBB CT ALI BIN ABU * -RM 2,093.77\nnov26');
+    expect(view(inline)).toEqual(EXPECTED);
+  });
+  it('layout C (amounts at the end of each day)', () => {
+    expect(view(columns)).toEqual(EXPECTED);
+  });
+  it('two overlapping screenshots in one paste: rows kept once', () => {
+    const second = `Transaction History\nMBB CT ALI BIN ABU *\ndec26\n-RM 748.00\nDUITNOW QR MOHD BIN\nHARU* QR83858708\n-RM 6.00\nMBB CT PERSATUAN IBU BAPA *\ninfaq\n-RM 15.00\n3 Dec 2026\nMBB CT KEDAI ROTI *\n-RM 9.50`;
+    const r = parseAlerts(rowByRow + '\n' + second, accounts, '2026-12-07');
+    expect(r.items).toHaveLength(EXPECTED.length + 1); // guessed-date copies of 4 Dec rows dropped
+    expect(r.items.at(-1)).toMatchObject({ date: '2026-12-03', amountSen: -950, merchant: 'KEDAI ROTI' });
+  });
+  it('two identical rows on the same day stay two', () => {
+    const t = 'Transaction History\nToday\nDUITNOW QR KOPI* QR1\n-RM 5.00\nDUITNOW QR KOPI* QR2\n-RM 5.00';
+    expect(parseAlerts(t, accounts, '2026-12-07').items.map((i) => i.key)).toEqual(['2026-12-07|-500|KOPI|1', '2026-12-07|-500|KOPI|2']);
+  });
+  it('money in, guessed dates, and a day with no amount', () => {
+    const r = parseAlerts('Transaction History\nMBB CT GAJI SDN *\nRM 5,000.00\nsalary\n2 Dec 2026\nKEDAI LUPA\n1 Dec 2026\nKEDAI ROTI *\n-RM 1.00', accounts, '2026-12-07');
+    expect(r.items[0]).toMatchObject({ amountSen: 500000, date: '2026-12-03', dateGuessed: true, description: 'MBB CT GAJI SDN * salary' });
+    expect(r.unknown).toEqual(['KEDAI LUPA']);
+  });
+
+  // Shaped like real OCR of a MAE screenshot (names changed): the amount sits on the row's middle/first
+  // line, stray "*" lines, "0O" for "00", glued "-RM", junk after the title.
+  it('real-world OCR order', () => {
+    const ocr = `Tarikh: 2026-12-06
+11:14 9 wthac &
+Transactions x
+Transaction History Vv Vf
+DUITNOW QR SURAU AL-MANAR
+-RM 15.00
+PRES* QR88346514
+Yesterday
+*
+MBB CT SITI BINTI ALI-RM 784.85
+nov26
+*
+MBB CT ALI BIN ABU-RM 2,093.77
+nov26
+* -
+0O AMERICAN EXPRESS IS* XXXX -RM 815.27
+XXXX-XXXX
+* - -
+00 VISA ISLAMIC * XXXX-XXXX -RM 3,394.22
+XXXX
+2612050703570220
+P26339254361056 * MAJLIS -RM 400.00
+AMANAH
+4 Dec 2026
+*
+MBB CT ALI BIN ABU-RM 748.00
+dec26
+DUITNOW QR MOHD BIN -RM 6.00
+HARU* QR83858708
+*
+MBB CT PERSATUAN IBU BAPA -RM 15.00
+infaq`;
+    const r = parseAlerts(ocr, accounts, '2026-12-07');
+    expect(r.items.map((i) => [i.date, i.amountSen, i.merchant])).toEqual(EXPECTED);
     expect(r.unknown).toEqual([]);
   });
+});
 
-  it('expanded single notification with full card number', () => {
-    const one = parseAlerts(
-      `Maybank2u: Card\nTransaction Sat 10:34 AM\nYou've just spent RM 135.60 at\nWATSON'S SEKSYEN 13 SHAH\nSELANGOR MY with your Visa\nIkhwan Petronas Gold ending 9999.\nView your receipt now.`,
-      accounts,
-      '2026-11-30',
-    );
-    expect(one.items[0]).toMatchObject({ date: '2026-11-28', amountSen: -13560, last4: '9999', accountId: 'visa', cardHint: 'Visa Ikhwan Petronas Gold' });
+describe('merchantOf', () => {
+  it('strips prefixes, refs and masked numbers', () => {
+    expect(merchantOf('DUITNOW QR SURAU AL-MANAR PRES* QR88346514')).toBe('SURAU AL-MANAR PRES');
+    expect(merchantOf('2612050703570220 P26339254361056 * MAJLIS AMANAH')).toBe('MAJLIS AMANAH');
+    expect(merchantOf('00 VISA ISLAMIC * XXXX-XXXX-XXXX')).toBe('VISA ISLAMIC');
   });
+});
 
-  it('same notification in two screenshots is kept once', () => {
-    expect(parseAlerts(stacked + '\n' + stacked, accounts, '2026-12-01').items).toHaveLength(4);
-  });
-
-  it('resolves iOS stamps against the screenshot date', () => {
-    const t = (stamp: string) => parseAlerts(`Tarikh: 2026-11-30\nMaybank2u: Card Tr... ${stamp}\nYou've just spent RM 1.00 at X with your Visa Ikhwan Gold ending 9999.`, accounts).items[0];
-    expect(t('Yesterday 9:05 PM')).toMatchObject({ date: '2026-11-29', time: '21:05' });
-    expect(t('8:00 AM')).toMatchObject({ date: '2026-11-30', time: '08:00' });
-    expect(t('Mon 12:30 PM')).toMatchObject({ date: '2026-11-23', time: '12:30' }); // 30 Nov is a Monday -> last week's
-    expect(t('21/11/2026')).toMatchObject({ date: '2026-11-21' });
-  });
-
-  it('tolerates OCR noise and reports what it could not read', () => {
-    const r2 = parseAlerts(`Maybank 2u Card Tr Sat 1:00 PM\nYou’ve just spent RM 1 ,234 . 50 at SHELL\nMaybank2u: DuitNow\nYou have received RM50.00 from ALI`, accounts, '2026-11-30');
-    expect(r2.items[0]).toMatchObject({ amountSen: -123450, merchant: 'SHELL' });
-    expect(r2.unknown).toHaveLength(1);
+describe('already in a statement', () => {
+  it('same account + amount within a day', () => {
+    const t = { id: 's#1', statementId: 'stmt', accountId: 'sav', date: '2026-12-05', amountSen: -40000 } as Txn;
+    expect(alreadyInStatement({ date: '2026-12-04', amountSen: -40000 }, 'sav', [t])).toBe(true);
+    expect(alreadyInStatement({ date: '2026-12-04', amountSen: -40000 }, 'visa', [t])).toBe(false);
   });
 });
 
