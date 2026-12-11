@@ -1,11 +1,11 @@
 import { useState } from 'preact/hooks';
 import { tickItem } from '../actions';
 import type { ChecklistItem } from '../cycle';
-import { deleteCommitment, getMeta, saveCommitment, setMeta, type Commitment } from '../db';
+import { deleteCommitment, getMeta, isPending, saveCommitment, setMeta, type Commitment, type Txn } from '../db';
 import { installmentStatus, suggestInstallments, type InstallmentSuggestion } from '../installment';
-import { ESTIMATE_WINDOW, estimateCommitment } from '../cycle';
+import { ESTIMATE_WINDOW, estimateCommitment, paymentCandidates, type Candidate } from '../cycle';
 import { parseInput, rm } from '../money';
-import { Header, HelpLink, Sheet, Toast, catLabel, monthName, shortDate, useAsync, type AllData } from '../ui';
+import { Header, HelpLink, Money, Sheet, Toast, catLabel, monthName, shortDate, useAsync, type AllData } from '../ui';
 import { todayIso } from '../actions';
 
 const monthLabel = (ym: string) => `${monthName(ym.slice(5, 7))} ${ym.slice(0, 4)}`;
@@ -20,7 +20,7 @@ export function Checklist() {
   if (!x.ready || !dismissed) return null;
   const { d, cycle, state, commitments } = x;
   const items = state?.items ?? [];
-  const paid = items.filter((i) => i.tick).length;
+  const paid = items.filter((i) => i.tick || i.coveredBy).length;
   const month = (cycle?.startDate ?? todayIso()).slice(0, 7);
   const suggestions = suggestInstallments(d.txns, d.accounts, commitments, dismissed, month, x.statements);
   const shown = new Set(items.map((i) => i.id));
@@ -35,10 +35,11 @@ export function Checklist() {
     reloadDismissed();
   };
 
+  const kwOf = (it: ChecklistItem) => commitments.find((c) => c.id === it.id)?.keyword ?? '';
   const toggle = async (it: ChecklistItem) => {
     if (!cycle) return;
     if (it.tick) await tickItem(cycle, it.id, null);
-    else if (it.amountSen === null || it.estimated) return setAmountFor(it);
+    else if (it.amountSen === null || it.estimated || paymentCandidates(it, cycle, d.txns, d.accounts, kwOf(it)).length) return setAmountFor(it);
     else await tickItem(cycle, it.id, it.amountSen);
     x.reload();
   };
@@ -85,12 +86,12 @@ export function Checklist() {
       ))}
 
       <ul class="list checklist">
-        {(cycle ? items : commitments.map((c) => ({ id: c.id, name: c.name, amountSen: c.amountSen, estimated: c.amountSen === null, estimate: null, inst: c.installment && c.amountSen ? installmentStatus(c.installment, c.amountSen, month) : null, categoryId: c.categoryId, accountId: c.accountId, fromCard: false, isBill: false, billDate: '', tick: null, matchedTxnId: null }))).map((it) => {
+        {(cycle ? items : commitments.map((c) => ({ id: c.id, name: c.name, amountSen: c.amountSen, estimated: c.amountSen === null, estimate: null, inst: c.installment && c.amountSen ? installmentStatus(c.installment, c.amountSen, month) : null, categoryId: c.categoryId, accountId: c.accountId, fromCard: false, isBill: false, billDate: '', tick: null, matchedTxnId: null, coveredBy: null }))).map((it) => {
           const com = commitments.find((c) => c.id === it.id);
           return (
             <li key={it.id} class="row gap">
               <label class="check fill">
-                <input type="checkbox" checked={!!it.tick} disabled={!cycle} onChange={() => toggle(it)} aria-label={`Dah bayar ${it.name}`} />
+                <input type="checkbox" checked={!!it.tick || !!it.coveredBy} disabled={!cycle || !!it.coveredBy} onChange={() => toggle(it)} aria-label={`Dah bayar ${it.name}`} />
                 <span class="grow">
                   <span class="row between">
                     <b class={it.tick ? 'done' : ''}>{it.name}</b>
@@ -112,7 +113,16 @@ export function Checklist() {
                         : 'Amaun berubah — isi masa tick'}
                     </small>
                   )}
-                  {it.tick && <small class="status">{it.matchedTxnId ? '✅ Dah bayar · nampak dlm transaksi' : `✅ Dah tick ${it.fromCard ? '(masuk bil kad)' : '(transaksi belum masuk)'}`}</small>}
+                  {it.coveredBy && <small class="status">✅ Termasuk dlm {items.find((b) => b.id === it.coveredBy!.billItemId)?.name ?? 'bil kad'} (statement {shortDate(it.coveredBy.statementDate)}) — x dikira 2 kali</small>}
+                  {it.tick && (
+                    <small class="status">
+                      {(() => {
+                        const t = it.matchedTxnId ? d.txns.find((x) => x.id === it.matchedTxnId) : null;
+                        if (t) return `✅ Dibayar · ${t.merchant || t.description} ${rm(t.amountSen)} · ${shortDate(t.date)}${it.tick!.txnId ? '' : ' (padan auto)'}`;
+                        return `✅ Dah tick ${it.fromCard ? '(masuk bil kad)' : '(transaksi belum masuk)'}`;
+                      })()}
+                    </small>
+                  )}
                 </span>
               </label>
               {com && (
@@ -152,13 +162,16 @@ export function Checklist() {
 
       {edit && <CommitmentSheet d={d} com={edit === 'new' ? null : edit} onClose={() => setEdit(null)} onDone={(m) => (setEdit(null), x.reload(), setToast(m))} />}
       {amountFor && cycle && (
-        <AmountSheet
+        <TickSheet
           item={amountFor}
+          d={d}
+          candidates={paymentCandidates(amountFor, cycle, d.txns, d.accounts, kwOf(amountFor))}
           onClose={() => setAmountFor(null)}
-          onSave={async (sen) => {
-            await tickItem(cycle, amountFor.id, sen);
+          onSave={async (sen, txn) => {
+            await tickItem(cycle, amountFor.id, sen, txn, amountFor.isBill ? 'pindahan' : amountFor.categoryId);
             setAmountFor(null);
             x.reload();
+            if (txn) setToast('Ditick & dipautkan dgn transaksi');
           }}
         />
       )}
@@ -268,18 +281,42 @@ function CommitmentSheet(props: { d: AllData; com: Commitment | null; onClose: (
   );
 }
 
-function AmountSheet(props: { item: ChecklistItem; onClose: () => void; onSave: (sen: number) => void }) {
+/** Tick a commitment: pick the txn that paid it (best guesses first), or just tick with an amount. */
+function TickSheet(props: { item: ChecklistItem; d: AllData; candidates: Candidate[]; onClose: () => void; onSave: (sen: number | null, txn?: Txn) => void }) {
   const [amount, setAmount] = useState(props.item.amountSen ? String(props.item.amountSen / 100) : '');
   const sen = parseInput(amount);
   return (
     <Sheet title={props.item.name} onClose={props.onClose}>
       <div class="form">
+        {props.candidates.length > 0 && (
+          <>
+            <p class="small">Transaksi mana satu bayaran ni? Tap utk tick & pautkan:</p>
+            <ul class="list">
+              {props.candidates.map(({ txn, reason }) => (
+                <li key={txn.id} class="tap" onClick={() => props.onSave(null, txn)}>
+                  <div class="row between">
+                    <b class="ellipsis">
+                      {isPending(txn) && '⏳ '}
+                      {txn.merchant || txn.description}
+                    </b>
+                    <Money sen={txn.amountSen} />
+                  </div>
+                  <small class="muted">
+                    {shortDate(txn.date)} · {props.d.accMap.get(txn.accountId)?.name}
+                    {reason && ` · ${reason}`}
+                  </small>
+                </li>
+              ))}
+            </ul>
+            <p class="muted small">X jumpa? Tampal screenshot MAE dulu (Import → 📱 MAE), atau tick je tanpa pautan:</p>
+          </>
+        )}
         <label class="field">
           <span>Berapa kau bayar (RM)?</span>
-          <input class="big-input" inputMode="decimal" autofocus value={amount} onInput={(e) => setAmount(val(e))} />
+          <input class="big-input" inputMode="decimal" value={amount} onInput={(e) => setAmount(val(e))} />
         </label>
-        <button class="btn primary block" disabled={!(sen > 0)} onClick={() => props.onSave(sen)}>
-          Tick dah bayar
+        <button class={`btn block ${props.candidates.length ? 'ghost' : 'primary'}`} disabled={!(sen > 0)} onClick={() => props.onSave(sen)}>
+          Tick je{props.candidates.length ? ' (tanpa pautan)' : ''}
         </button>
       </div>
     </Sheet>

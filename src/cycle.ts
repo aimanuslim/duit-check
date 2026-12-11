@@ -19,6 +19,8 @@ export interface ChecklistItem {
   matchedTxnId: string | null;
   /** instalment progress for this cycle's month, if it's an instalment */
   inst: InstallmentStatus | null;
+  /** card instalment whose charge is already on the card statement this cycle pays: not counted again */
+  coveredBy: { billItemId: string; statementDate: string; txnId: string } | null;
 }
 
 export interface EnvelopeState {
@@ -109,6 +111,7 @@ export function cycleState(cycle: Cycle, txns: Txn[], accounts: Account[], state
   const items: ChecklistItem[] = running.map((c) => ({
     id: c.id,
     inst: instOf(c),
+    coveredBy: null,
     name: c.name,
     ...(() => {
       const estimate = c.amountSen === null ? estimateCommitment(c, txns, history, cycle) : null;
@@ -128,13 +131,30 @@ export function cycleState(cycle: Cycle, txns: Txn[], accounts: Account[], state
     if (owed !== undefined && owed <= 0) continue;
     const card = acc.get(cardId)!;
     const id = `bill:${cardId}`;
-    items.push({ id, name: `Bil ${card.name}`, amountSen: owed ?? null, estimated: false, estimate: null, inst: null, categoryId: 'pindahan', accountId: cashAcc?.id ?? '', fromCard: false, isBill: true, billDate: st.statementDate, tick: ticks.get(id) ?? null, matchedTxnId: null });
+    items.push({ id, name: `Bil ${card.name}`, amountSen: owed ?? null, estimated: false, estimate: null, inst: null, coveredBy: null, categoryId: 'pindahan', accountId: cashAcc?.id ?? '', fromCard: false, isBill: true, billDate: st.statementDate, tick: ticks.get(id) ?? null, matchedTxnId: null });
   }
 
-  // A ticked item is "seen" once a real txn of the same amount appears (paid from the right kind of account).
-  const used = new Set<string>();
+  // Card instalment already charged on the statement whose bill you pay this cycle: it's inside that bill.
+  for (const it of items) {
+    const amt = it.amountSen;
+    if (!it.inst || !it.fromCard || amt === null) continue;
+    const st = bills.get(it.accountId);
+    if (st?.closings?.[it.accountId] === undefined) continue; // bill amount unknown -> keep counting the instalment
+    const kw = (commitments.find((c) => c.id === it.id)?.keyword || it.name).toUpperCase();
+    const hit = st && txns.find((t) => t.statementId === st.id && t.accountId === it.accountId && t.amountSen === -amt && `${t.description} ${t.merchant}`.toUpperCase().includes(kw));
+    if (hit) it.coveredBy = { billItemId: `bill:${it.accountId}`, statementDate: st.statementDate, txnId: hit.id };
+  }
+
+  // A ticked item is "seen" once its real txn exists: the one you picked, else a txn of the same amount
+  // (paid from the right kind of account) since the cycle started.
+  const byId = new Map(txns.map((t) => [t.id, t]));
+  const used = new Set<string>(items.flatMap((i) => (i.tick?.txnId && byId.has(i.tick.txnId) ? [i.tick.txnId] : [])));
   for (const it of items) {
     if (!it.tick) continue;
+    if (it.tick.txnId && byId.has(it.tick.txnId)) {
+      it.matchedTxnId = it.tick.txnId;
+      continue;
+    }
     const want = -it.tick.amountSen;
     const hit = txns.find((t) => !used.has(t.id) && t.amountSen === want && t.date >= cycle.startDate && (it.fromCard ? acc.get(t.accountId)?.kind === 'credit_card' : isCash(acc.get(t.accountId))));
     if (hit) {
@@ -163,7 +183,7 @@ export function cycleState(cycle: Cycle, txns: Txn[], accounts: Account[], state
   }
   nextBillSen += items.filter((i) => i.tick && i.fromCard && !i.matchedTxnId).reduce((s, i) => s + i.tick!.amountSen, 0);
 
-  const unpaidSen = items.filter((i) => !i.tick).reduce((s, i) => s + (i.amountSen ?? 0), 0);
+  const unpaidSen = items.filter((i) => !i.tick && !i.coveredBy).reduce((s, i) => s + (i.amountSen ?? 0), 0);
 
   const envelopes: EnvelopeState[] = cycle.envelopes.map((e) => {
     const spentSen = -txns.filter((t) => t.categoryId === e.categoryId && t.date >= cycle.startDate).reduce((s, t) => s + t.amountSen, 0);
@@ -204,4 +224,34 @@ export function estimateCash(txns: Txn[], accounts: Account[]): number | null {
 export function salaryHint(txns: Txn[], cats: Map<string, Category>, today: string): Txn | null {
   const from = new Date(Date.parse(today) - 14 * 86_400_000).toISOString().slice(0, 10);
   return txns.filter((t) => t.amountSen > 0 && t.date >= from && /gaji/i.test(cats.get(t.categoryId)?.name ?? '')).sort((a, b) => b.date.localeCompare(a.date))[0] ?? null;
+}
+
+export interface Candidate {
+  txn: Txn;
+  reason: string; // why it's suggested, shown under the row
+}
+
+/**
+ * Txns that could be the payment for a checklist item: money out since the cycle started, from the
+ * right kind of account, not already picked for another item. Best guesses first: name/keyword in the
+ * description, then same amount, then close amount, then newest.
+ */
+export function paymentCandidates(item: ChecklistItem, cycle: Cycle, txns: Txn[], accounts: Account[], keyword = '', limit = 5): Candidate[] {
+  const acc = new Map(accounts.map((a) => [a.id, a]));
+  const taken = new Set(cycle.ticks.filter((t) => t.itemId !== item.id && t.txnId).map((t) => t.txnId!));
+  const words = [keyword, ...item.name.replace(/^Bil\s+/i, '').split(/\s+/)].map((w) => w.trim().toUpperCase()).filter((w) => w.length >= 3);
+  const want = item.amountSen;
+  const scored = txns
+    .filter((t) => t.amountSen < 0 && t.date >= cycle.startDate && !taken.has(t.id) && (item.fromCard ? acc.get(t.accountId)?.kind === 'credit_card' : isCash(acc.get(t.accountId))))
+    .map((t) => {
+      const hay = `${t.description} ${t.merchant}`.toUpperCase();
+      const named = words.some((w) => hay.includes(w));
+      const exact = want !== null && -t.amountSen === want;
+      const close = want !== null && !exact && Math.abs(-t.amountSen - want) <= want * 0.2;
+      const score = (named ? 100 : 0) + (exact ? 50 : close ? 20 : 0);
+      const reason = [named && 'nama sama', exact && 'amaun sama', close && 'amaun dekat'].filter(Boolean).join(' · ');
+      return { txn: t, reason, score };
+    })
+    .sort((a, b) => b.score - a.score || b.txn.date.localeCompare(a.txn.date));
+  return scored.slice(0, limit).map(({ txn, reason }) => ({ txn, reason }));
 }

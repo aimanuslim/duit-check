@@ -102,6 +102,22 @@ describe('backup', () => {
     expect((await listTxns()).find((t) => t.id === real.id)!.accountId).toBe(real.accountId);
   });
 
+  it('a tick linked to a ⏳ txn follows it to the statement row, and the txn gets the commitment category', async () => {
+    await importStatement(parseLines(maybankSavingsLines));
+    await deleteStatement((await listStatements())[0].id);
+    const a = parseAlerts('Transaction History\n1 Oct 2026\nFPX SYARIKAT AIR *\n-RM 100.00', await listAccounts());
+    const [id] = await saveAlerts(a.items, a.accountId);
+    const bil = (await listCategories()).find((c) => c.name.startsWith('Bil'))!;
+    const air = await saveCommitment({ name: 'Bil air', amountSen: null, categoryId: bil.id, accountId: a.accountId });
+    const c = await startCycle({ startDate: '2026-09-25', salarySen: 0, cashSen: 100_000 });
+    await tickItem(c, air.id, null, (await listTxns()).find((t) => t.id === id)!, bil.id);
+    expect((await listTxns()).find((t) => t.id === id)).toMatchObject({ categoryId: bil.id, catSource: 'manual' });
+    await importStatement(parseLines(maybankSavingsLines));
+    const real = (await listTxns()).find((t) => t.amountSen === -10000 && !isPending(t))!;
+    expect((await listCycles())[0].ticks[0]).toMatchObject({ itemId: air.id, amountSen: 10000, txnId: real.id });
+    expect(real).toMatchObject({ categoryId: bil.id, catSource: 'manual' });
+  });
+
   it('undo removes saved alerts', async () => {
     await importStatement(parseLines(maybankSavingsLines));
     const a = parseAlerts('Transaction History\n2 Nov 2026\nFPX KEDAI *\n-RM 9.00', await listAccounts());

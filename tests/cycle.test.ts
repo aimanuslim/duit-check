@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cycleState, estimateCash, salaryHint } from '../src/cycle';
+import { cycleState, estimateCash, paymentCandidates, salaryHint } from '../src/cycle';
 import { ALERT_STATEMENT, TRANSFER_CATEGORY_ID, type Account, type Category, type Commitment, type Cycle, type Statement, type Txn } from '../src/db';
 
 const acc = (id: string, kind: Account['kind']): Account => ({ id, bank: 'maybank', kind, name: id, product: id, last4: '0000', holderRole: 'P', parentId: null, createdAt: 0, updatedAt: 0 });
@@ -105,5 +105,46 @@ describe('helpers', () => {
     const g = tx({ date: '2026-12-21', amountSen: 1_000_000, categoryId: 'gaji' });
     expect(salaryHint([g], cats, '2026-12-22')?.id).toBe(g.id);
     expect(salaryHint([g], cats, '2027-01-30')).toBeNull();
+  });
+});
+
+describe('linked ticks & payment candidates', () => {
+  const pay = tx({ statementId: ALERT_STATEMENT, date: '2026-12-22', amountSen: -149_000, description: 'MBB CT TUAN RUMAH * sewa dis26 (MAE)', merchant: 'TUAN RUMAH' });
+  const other = tx({ statementId: ALERT_STATEMENT, date: '2026-12-23', amountSen: -150_000, description: 'MBB CT KAWAN * hutang (MAE)', merchant: 'KAWAN' });
+  const base = { ...cycle, ticks: [] as Cycle['ticks'] };
+  it('candidates: name/keyword first, then exact/close amount; other items’ picks excluded', () => {
+    const s = cycleState(base, [...txns, pay, other], accounts, statements, commitments, cats);
+    const sewa = s.items.find((i) => i.id === 'sewa')!;
+    const c = paymentCandidates(sewa, base, [...txns, pay, other], accounts, 'TUAN RUMAH');
+    expect(c.map((x) => [x.txn.id, x.reason])).toEqual([
+      [pay.id, 'nama sama · amaun dekat'],
+      [other.id, 'amaun sama'],
+      [txns[1].id, ''], // the RM3,000 bill payment, still listed but last
+      [txns[0].id, ''],
+    ]);
+    const picked = { ...base, ticks: [{ itemId: 'bill:visa', amountSen: 150_000, at: 1, txnId: other.id }] };
+    expect(paymentCandidates(sewa, picked, [...txns, pay, other], accounts, 'TUAN RUMAH').map((x) => x.txn.id)).not.toContain(other.id);
+  });
+  it('a linked tick is matched to its txn even when the amount differs from the commitment', () => {
+    const c2 = { ...base, ticks: [{ itemId: 'sewa', amountSen: 149_000, at: 2000, txnId: pay.id }] };
+    const s = cycleState(c2, [...txns, pay], accounts, statements, commitments, cats);
+    expect(s.items.find((i) => i.id === 'sewa')!.matchedTxnId).toBe(pay.id);
+    expect(s.cashSen).toBe(1_000_000 - 2_000 - 300_000 - 149_000); // the txn counts, the tick isn't deducted again
+  });
+});
+
+describe('card instalment inside the card bill', () => {
+  const xiaomi: Commitment = { ...com('xiaomi', 16_600, 'visa'), name: 'XIAOMI', keyword: 'XIAOMI', installment: { startMonth: '2026-01', months: 12 } };
+  const charge = tx({ id: 'x11', statementId: 'card-nov', accountId: 'visa', date: '2026-11-27', amountSen: -16_600, description: 'XIAOMI 11th/12 (RM166)', merchant: 'XIAOMI' });
+  const base = { ...cycle, ticks: [] as Cycle['ticks'] };
+  it('charge on the statement this cycle pays -> covered by that bill, not counted twice', () => {
+    const s = cycleState(base, [...txns, charge], accounts, statements, [xiaomi], cats);
+    expect(s.items.find((i) => i.id === 'xiaomi')!.coveredBy).toEqual({ billItemId: 'bill:visa', statementDate: '2026-11-28', txnId: 'x11' });
+    expect(s.unpaidSen).toBe(300_000); // the visa bill only
+  });
+  it('no charge found, or the bill amount unknown -> still counted', () => {
+    expect(cycleState(base, txns, accounts, statements, [xiaomi], cats).unpaidSen).toBe(300_000 + 16_600);
+    const noClosing = [stmt('card-nov', '2026-11-28', ['visa', 'amex'])];
+    expect(cycleState(base, [...txns, charge], accounts, noClosing, [xiaomi], cats).items.find((i) => i.id === 'xiaomi')!.coveredBy).toBeNull();
   });
 });

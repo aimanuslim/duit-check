@@ -68,6 +68,11 @@ async function absorbPending(real: Txn[]): Promise<number> {
     updated.push({ ...r, note: p.note || r.note, ...(p.catSource === 'manual' ? { categoryId: p.categoryId, catSource: 'manual' as const } : {}), updatedAt: now });
   }
   await putTxns(updated);
+  // Checklist ticks linked to a replaced ⏳ txn now point at its statement row.
+  for (const c of await listCycles()) {
+    if (!c.ticks.some((t) => t.txnId && pairs.has(t.txnId))) continue;
+    await putCycle({ ...c, ticks: c.ticks.map((t) => (t.txnId && pairs.has(t.txnId) ? { ...t, txnId: pairs.get(t.txnId) } : t)) });
+  }
   await deleteTxns([...pairs.keys()]);
   return pairs.size;
 }
@@ -156,10 +161,16 @@ export async function startCycle(input: { startDate: string; salarySen: number; 
 }
 
 /** Tick (amountSen) or untick (null) a checklist item. */
-export async function tickItem(c: Cycle, itemId: string, amountSen: number | null): Promise<void> {
+/**
+ * Tick (amountSen) or untick (null) a checklist item. With `txn`, that txn is the payment: the tick
+ * takes its amount, links to it, and gives it the commitment's category (unless you set one by hand).
+ */
+export async function tickItem(c: Cycle, itemId: string, amountSen: number | null, txn?: Txn, categoryId = ''): Promise<void> {
   const ticks = c.ticks.filter((t) => t.itemId !== itemId);
-  if (amountSen !== null) ticks.push({ itemId, amountSen, at: Date.now() });
+  if (txn) ticks.push({ itemId, amountSen: -txn.amountSen, at: Date.now(), txnId: txn.id });
+  else if (amountSen !== null) ticks.push({ itemId, amountSen, at: Date.now() });
   await putCycle({ ...c, ticks });
+  if (txn && categoryId && txn.catSource !== 'manual') await updateTxn(txn.id, { categoryId, catSource: 'manual', transferPairId: null });
 }
 
 /** "Set baki sebenar": your real balance now; everything is counted from here. */

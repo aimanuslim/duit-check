@@ -96,7 +96,7 @@ export function CyclePage() {
                 − Komitmen belum bayar
                 <br />
                 <small class="muted">
-                  {state.items.filter((i) => i.tick).length}/{state.items.length} dah tick · buka checklist ›
+                  {state.items.filter((i) => i.tick || i.coveredBy).length}/{state.items.length} dah tick · buka checklist ›
                 </small>
                 {state.items.some((i) => !i.tick && i.amountSen === null) && (
                   <>

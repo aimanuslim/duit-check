@@ -117,6 +117,8 @@ export interface Tick {
   itemId: string; // commitment id or "bill:<accountId>"
   amountSen: number;
   at: number;
+  /** the txn you picked as this payment (moves to the statement row when the statement replaces it) */
+  txnId?: string;
 }
 
 export interface Envelope {
