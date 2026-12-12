@@ -148,3 +148,37 @@ describe('card instalment inside the card bill', () => {
     expect(cycleState(base, [...txns, charge], accounts, noClosing, [xiaomi], cats).items.find((i) => i.id === 'xiaomi')!.coveredBy).toBeNull();
   });
 });
+
+describe('pay by any method', () => {
+  const tnb: Commitment = { ...com('tnb', 15_820, 'sav'), name: 'Bil TNB', keyword: 'TNB' };
+  const cardTnb = tx({ accountId: 'visa', statementId: ALERT_STATEMENT, date: '2026-12-22', amountSen: -15_820, description: 'MY TNB-EC', merchant: 'MY TNB-EC' });
+  const base = { ...cycle, ticks: [] as Cycle['ticks'] };
+  it('candidates include cards even when the commitment is paid from Savers', () => {
+    const s = cycleState(base, [...txns, cardTnb], accounts, statements, [tnb], cats);
+    const item = s.items.find((i) => i.id === 'tnb')!;
+    expect(paymentCandidates(item, base, [...txns, cardTnb], accounts, 'TNB')[0]).toMatchObject({ txn: { id: cardTnb.id }, reason: 'nama sama · amaun sama' });
+  });
+  it('linked to the card charge: cash untouched, it sits in the next card bill once', () => {
+    const before = cycleState(base, [...txns, cardTnb], accounts, statements, [tnb], cats);
+    const c2 = { ...base, ticks: [{ itemId: 'tnb', amountSen: 15_820, at: 2000, txnId: cardTnb.id }] };
+    const after = cycleState(c2, [...txns, cardTnb], accounts, statements, [tnb], cats);
+    expect(after.cashSen).toBe(before.cashSen);
+    expect(after.nextBillSen).toBe(before.nextBillSen);
+    expect(after.unpaidSen).toBe(before.unpaidSen - 15_820);
+  });
+  it('tick je: cash deducts cash, card adds to next bill, other touches neither', () => {
+    const at = (via: 'cash' | 'card' | 'other') => cycleState({ ...base, ticks: [{ itemId: 'tnb', amountSen: 15_820, at: 2000, via }] }, txns, accounts, statements, [tnb], cats);
+    const none = cycleState(base, txns, accounts, statements, [tnb], cats);
+    expect([at('cash').cashSen - none.cashSen, at('cash').nextBillSen - none.nextBillSen]).toEqual([-15_820, 0]);
+    expect([at('card').cashSen - none.cashSen, at('card').nextBillSen - none.nextBillSen]).toEqual([0, 15_820]);
+    expect([at('other').cashSen - none.cashSen, at('other').nextBillSen - none.nextBillSen]).toEqual([0, 0]);
+  });
+  it('variable estimate uses ticked payments over keyword months, whatever gateway paid them', () => {
+    const letrik: Commitment = { ...com('letrik', 0, 'sav'), amountSen: null, keyword: 'TNB' };
+    const old = tx({ date: '2026-09-02', amountSen: -9_000, description: 'FPX TNB' });
+    const viaIpay = tx({ accountId: 'visa', date: '2026-10-03', amountSen: -21_000, description: 'IPAY88*MYUNIFI' });
+    const prev: Cycle = { ...cycle, id: 'p', startDate: '2026-10-20', ticks: [{ itemId: 'letrik', amountSen: 21_000, at: 1, txnId: viaIpay.id }] };
+    const s = cycleState(base, [old, viaIpay], accounts, statements, [letrik], cats, [prev, base]);
+    expect(s.items[0].estimate).toEqual({ maxSen: 21_000, avgSen: 15_000, months: 2, source: 'mixed' });
+  });
+});

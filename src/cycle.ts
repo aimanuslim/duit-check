@@ -1,5 +1,5 @@
 // Pure maths for the current gaji-to-gaji cycle. No IndexedDB.
-import { installmentStatus, type InstallmentStatus } from './installment';
+import { installmentProgress, type InstallmentStatus } from './installment';
 import { isPending, type Account, type Category, type Commitment, type Cycle, type Statement, type Tick, type Txn } from './db';
 
 export interface ChecklistItem {
@@ -19,9 +19,14 @@ export interface ChecklistItem {
   matchedTxnId: string | null;
   /** instalment progress for this cycle's month, if it's an instalment */
   inst: InstallmentStatus | null;
-  /** card instalment whose charge is already on the card statement this cycle pays: not counted again */
+  /** instalment whose charge is already on a card statement this cycle pays: not counted again */
   coveredBy: { billItemId: string; statementDate: string; txnId: string } | null;
+  /** how an unlinked tick was paid: cash (Savers), card (next bill) or other (ATM cash / e-wallet: already out) */
+  via: TickVia | null;
 }
+
+export type TickVia = 'cash' | 'card' | 'other';
+export const VIA_LABEL: Record<TickVia, string> = { cash: 'Savers / semasa', card: 'Kad kredit', other: 'Lain-lain (cash tangan, e-wallet)' };
 
 export interface EnvelopeState {
   categoryId: string;
@@ -60,41 +65,38 @@ export function billStatements(cycle: Cycle, statements: Statement[], accounts: 
 export interface Estimate {
   maxSen: number; // what gets reserved: the highest month, so you don't under-reserve
   avgSen: number;
-  months: number; // how many months/cycles it's based on
-  source: 'txns' | 'ticks';
+  months: number; // how many months it's based on
+  source: 'ticks' | 'txns' | 'mixed';
 }
 
 export const ESTIMATE_WINDOW = 6;
 
 /**
- * Estimate for a commitment with no fixed amount (bil letrik…): the highest of the last 6 payments.
- * With a keyword: monthly totals of money-out txns containing it (2 payments in a month are summed).
- * Without: amounts you ticked in earlier cycles.
+ * Estimate for a commitment with no fixed amount (bil letrik…): the highest of the last 6 months.
+ * Payments you ticked (linked or not) are the truth for their cycle's month, whatever gateway paid
+ * them. Older months, before you used the checklist, come from money-out txns with the keyword
+ * (2 payments in a month are summed); txns already linked to a tick aren't counted twice.
  */
 export function estimateCommitment(c: Pick<Commitment, 'id' | 'keyword'>, txns: Txn[], history: Cycle[], before: Pick<Cycle, 'id' | 'startDate'>): Estimate | null {
-  let vals: number[] = [];
-  let source: Estimate['source'] = 'ticks';
+  const byMonth = new Map<string, { v: number; tick: boolean }>();
+  const linked = new Set(history.flatMap((h) => h.ticks.map((t) => t.txnId).filter(Boolean)));
   const kw = (c.keyword ?? '').trim().toUpperCase();
-  if (kw) {
-    const byMonth = new Map<string, number>();
+  if (kw)
     for (const t of txns) {
-      if (t.amountSen >= 0 || t.date >= before.startDate || !`${t.description} ${t.merchant}`.toUpperCase().includes(kw)) continue;
+      if (t.amountSen >= 0 || t.date >= before.startDate || linked.has(t.id) || !`${t.description} ${t.merchant}`.toUpperCase().includes(kw)) continue;
       const m = t.date.slice(0, 7);
-      byMonth.set(m, (byMonth.get(m) ?? 0) - t.amountSen);
+      byMonth.set(m, { v: (byMonth.get(m)?.v ?? 0) - t.amountSen, tick: false });
     }
-    vals = [...byMonth.entries()].sort((a, b) => b[0].localeCompare(a[0])).slice(0, ESTIMATE_WINDOW).map(([, v]) => v);
-    source = 'txns';
+  for (const h of history) {
+    if (h.id === before.id || h.startDate > before.startDate) continue;
+    const t = h.ticks.find((x) => x.itemId === c.id);
+    if (t) byMonth.set(h.startDate.slice(0, 7), { v: t.amountSen, tick: true });
   }
-  if (!vals.length) {
-    source = 'ticks';
-    vals = history
-      .filter((h) => h.id !== before.id && h.startDate <= before.startDate)
-      .sort((a, b) => b.startDate.localeCompare(a.startDate))
-      .flatMap((h) => h.ticks.filter((t) => t.itemId === c.id).map((t) => t.amountSen))
-      .slice(0, ESTIMATE_WINDOW);
-  }
-  if (!vals.length) return null;
-  return { maxSen: Math.max(...vals), avgSen: Math.round(vals.reduce((s, v) => s + v, 0) / vals.length), months: vals.length, source };
+  const recent = [...byMonth.entries()].sort((a, b) => b[0].localeCompare(a[0])).slice(0, ESTIMATE_WINDOW).map(([, x]) => x);
+  if (!recent.length) return null;
+  const vals = recent.map((x) => x.v);
+  const ticks = recent.filter((x) => x.tick).length;
+  return { maxSen: Math.max(...vals), avgSen: Math.round(vals.reduce((s, v) => s + v, 0) / vals.length), months: vals.length, source: ticks === recent.length ? 'ticks' : ticks ? 'mixed' : 'txns' };
 }
 
 export function cycleState(cycle: Cycle, txns: Txn[], accounts: Account[], statements: Statement[], commitments: Commitment[], cats: Map<string, Category>, history: Cycle[] = []): CycleState {
@@ -104,14 +106,16 @@ export function cycleState(cycle: Cycle, txns: Txn[], accounts: Account[], state
   const ticks = new Map(cycle.ticks.map((t) => [t.itemId, t]));
 
   // Checklist = your commitments + one bill per card with something owed on its last statement.
-  // Instalments only show while running (this cycle's month is between their first and last payment).
+  // Instalments show while payments are due: not before they start, not once paid off or settled.
   const month = cycle.startDate.slice(0, 7);
-  const instOf = (c: Commitment) => (c.installment && c.amountSen ? installmentStatus(c.installment, c.amountSen, month) : null);
-  const running = commitments.filter((c) => instOf(c)?.state !== 'upcoming' && instOf(c)?.state !== 'ended');
+  const allCycles = [cycle, ...history.filter((h) => h.id !== cycle.id)];
+  const progress = new Map(commitments.map((c) => [c.id, installmentProgress(c, month, allCycles, txns, accounts, statements)]));
+  const running = commitments.filter((c) => !['upcoming', 'ended', 'settled'].includes(progress.get(c.id)?.state ?? ''));
   const items: ChecklistItem[] = running.map((c) => ({
     id: c.id,
-    inst: instOf(c),
+    inst: progress.get(c.id) ?? null,
     coveredBy: null,
+    via: null,
     name: c.name,
     ...(() => {
       const estimate = c.amountSen === null ? estimateCommitment(c, txns, history, cycle) : null;
@@ -131,18 +135,25 @@ export function cycleState(cycle: Cycle, txns: Txn[], accounts: Account[], state
     if (owed !== undefined && owed <= 0) continue;
     const card = acc.get(cardId)!;
     const id = `bill:${cardId}`;
-    items.push({ id, name: `Bil ${card.name}`, amountSen: owed ?? null, estimated: false, estimate: null, inst: null, coveredBy: null, categoryId: 'pindahan', accountId: cashAcc?.id ?? '', fromCard: false, isBill: true, billDate: st.statementDate, tick: ticks.get(id) ?? null, matchedTxnId: null });
+    items.push({ id, name: `Bil ${card.name}`, amountSen: owed ?? null, estimated: false, estimate: null, inst: null, coveredBy: null, via: null, categoryId: 'pindahan', accountId: cashAcc?.id ?? '', fromCard: false, isBill: true, billDate: st.statementDate, tick: ticks.get(id) ?? null, matchedTxnId: null });
   }
 
-  // Card instalment already charged on the statement whose bill you pay this cycle: it's inside that bill.
+  // Instalment already charged on a card statement whose bill you pay this cycle: it's inside that bill.
+  // Any card counts (you may have used a different card this month); its own card is checked first.
   for (const it of items) {
     const amt = it.amountSen;
-    if (!it.inst || !it.fromCard || amt === null) continue;
-    const st = bills.get(it.accountId);
-    if (st?.closings?.[it.accountId] === undefined) continue; // bill amount unknown -> keep counting the instalment
+    if (!it.inst || amt === null || it.tick) continue;
     const kw = (commitments.find((c) => c.id === it.id)?.keyword || it.name).toUpperCase();
-    const hit = st && txns.find((t) => t.statementId === st.id && t.accountId === it.accountId && t.amountSen === -amt && `${t.description} ${t.merchant}`.toUpperCase().includes(kw));
-    if (hit) it.coveredBy = { billItemId: `bill:${it.accountId}`, statementDate: st.statementDate, txnId: hit.id };
+    const order = [...bills.keys()].sort((a, b) => Number(b === it.accountId) - Number(a === it.accountId));
+    for (const cardId of order) {
+      const st = bills.get(cardId)!;
+      if (st.closings?.[cardId] === undefined) continue; // bill amount unknown -> keep counting the instalment
+      const hit = txns.find((t) => t.statementId === st.id && t.accountId === cardId && t.amountSen === -amt && `${t.description} ${t.merchant}`.toUpperCase().includes(kw));
+      if (hit) {
+        it.coveredBy = { billItemId: `bill:${cardId}`, statementDate: st.statementDate, txnId: hit.id };
+        break;
+      }
+    }
   }
 
   // A ticked item is "seen" once its real txn exists: the one you picked, else a txn of the same amount
@@ -155,8 +166,12 @@ export function cycleState(cycle: Cycle, txns: Txn[], accounts: Account[], state
       it.matchedTxnId = it.tick.txnId;
       continue;
     }
+    // Not linked: paid the way you said when ticking (older ticks: the commitment's own account).
+    it.via = it.tick.via ?? (it.fromCard ? 'card' : 'cash');
+    if (it.via === 'other') continue;
     const want = -it.tick.amountSen;
-    const hit = txns.find((t) => !used.has(t.id) && t.amountSen === want && t.date >= cycle.startDate && (it.fromCard ? acc.get(t.accountId)?.kind === 'credit_card' : isCash(acc.get(t.accountId))));
+    const wantCard = it.via === 'card';
+    const hit = txns.find((t) => !used.has(t.id) && t.amountSen === want && t.date >= cycle.startDate && (wantCard ? acc.get(t.accountId)?.kind === 'credit_card' : isCash(acc.get(t.accountId))));
     if (hit) {
       used.add(hit.id);
       it.matchedTxnId = hit.id;
@@ -167,7 +182,7 @@ export function cycleState(cycle: Cycle, txns: Txn[], accounts: Account[], state
   const cashTxns = txns.filter((t) => isCash(acc.get(t.accountId)) && (t.date > anchor.date || (t.date === anchor.date && isPending(t) && t.createdAt > anchor.at)));
   // Ticked after the anchor with no real txn yet -> deduct the tick itself. Once the txn shows up it
   // takes over (counted above if after the anchor; already inside the anchor balance if before).
-  const unseenTicks = items.filter((i) => i.tick && !i.fromCard && !i.matchedTxnId && i.tick.at > anchor.at).reduce((s, i) => s + i.tick!.amountSen, 0);
+  const unseenTicks = items.filter((i) => i.tick && i.via === 'cash' && !i.matchedTxnId && i.tick.at > anchor.at).reduce((s, i) => s + i.tick!.amountSen, 0);
   const cashSen = anchor.cashSen + cashTxns.reduce((s, t) => s + t.amountSen, 0) - unseenTicks;
 
   // Next card bill: card charges after the statement this cycle pays (or after cycle start if no statement yet).
@@ -181,7 +196,7 @@ export function cycleState(cycle: Cycle, txns: Txn[], accounts: Account[], state
       nextBillSen -= t.amountSen;
     }
   }
-  nextBillSen += items.filter((i) => i.tick && i.fromCard && !i.matchedTxnId).reduce((s, i) => s + i.tick!.amountSen, 0);
+  nextBillSen += items.filter((i) => i.tick && i.via === 'card' && !i.matchedTxnId).reduce((s, i) => s + i.tick!.amountSen, 0);
 
   const unpaidSen = items.filter((i) => !i.tick && !i.coveredBy).reduce((s, i) => s + (i.amountSen ?? 0), 0);
 
@@ -199,7 +214,10 @@ export function cycleState(cycle: Cycle, txns: Txn[], accounts: Account[], state
     reservedSen,
     freeSen: cashSen - nextBillSen - unpaidSen - reservedSen,
     items,
-    endingInstallments: items.filter((i) => i.inst && i.inst.n === i.inst.months).map((i) => ({ name: i.name, amountSen: i.amountSen ?? 0, endMonth: i.inst!.endMonth })),
+    // last payment: this one completes it (or it's being settled this month)
+    endingInstallments: items
+      .filter((i) => i.inst && (i.inst.paid + (i.inst.paidThisMonth || i.tick || i.coveredBy ? 0 : 1) >= i.inst.months || commitments.find((c) => c.id === i.id)?.installment?.settledMonth === month))
+      .map((i) => ({ name: i.name, amountSen: i.amountSen ?? 0, endMonth: i.inst!.endMonth })),
     envelopes,
     cashTxns,
   };
@@ -232,9 +250,10 @@ export interface Candidate {
 }
 
 /**
- * Txns that could be the payment for a checklist item: money out since the cycle started, from the
- * right kind of account, not already picked for another item. Best guesses first: name/keyword in the
- * description, then same amount, then close amount, then newest.
+ * Txns that could be the payment for a checklist item: money out since the cycle started, from any
+ * savings/current account or card (you may pay a bill differently each month), not already picked for
+ * another item. Best guesses first: name/keyword in the description, then same/close amount, then its
+ * usual account, then newest. Payment gateway names don't matter: you pick.
  */
 export function paymentCandidates(item: ChecklistItem, cycle: Cycle, txns: Txn[], accounts: Account[], keyword = '', limit = 5): Candidate[] {
   const acc = new Map(accounts.map((a) => [a.id, a]));
@@ -242,13 +261,14 @@ export function paymentCandidates(item: ChecklistItem, cycle: Cycle, txns: Txn[]
   const words = [keyword, ...item.name.replace(/^Bil\s+/i, '').split(/\s+/)].map((w) => w.trim().toUpperCase()).filter((w) => w.length >= 3);
   const want = item.amountSen;
   const scored = txns
-    .filter((t) => t.amountSen < 0 && t.date >= cycle.startDate && !taken.has(t.id) && (item.fromCard ? acc.get(t.accountId)?.kind === 'credit_card' : isCash(acc.get(t.accountId))))
+    .filter((t) => t.amountSen < 0 && t.date >= cycle.startDate && !taken.has(t.id) && (isCash(acc.get(t.accountId)) || acc.get(t.accountId)?.kind === 'credit_card'))
     .map((t) => {
       const hay = `${t.description} ${t.merchant}`.toUpperCase();
       const named = words.some((w) => hay.includes(w));
       const exact = want !== null && -t.amountSen === want;
       const close = want !== null && !exact && Math.abs(-t.amountSen - want) <= want * 0.2;
-      const score = (named ? 100 : 0) + (exact ? 50 : close ? 20 : 0);
+      const usual = t.accountId === item.accountId;
+      const score = (named ? 100 : 0) + (exact ? 50 : close ? 20 : 0) + (usual ? 10 : 0);
       const reason = [named && 'nama sama', exact && 'amaun sama', close && 'amaun dekat'].filter(Boolean).join(' · ');
       return { txn: t, reason, score };
     })

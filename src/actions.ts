@@ -165,10 +165,10 @@ export async function startCycle(input: { startDate: string; salarySen: number; 
  * Tick (amountSen) or untick (null) a checklist item. With `txn`, that txn is the payment: the tick
  * takes its amount, links to it, and gives it the commitment's category (unless you set one by hand).
  */
-export async function tickItem(c: Cycle, itemId: string, amountSen: number | null, txn?: Txn, categoryId = ''): Promise<void> {
+export async function tickItem(c: Cycle, itemId: string, amountSen: number | null, txn?: Txn, categoryId = '', via?: 'cash' | 'card' | 'other'): Promise<void> {
   const ticks = c.ticks.filter((t) => t.itemId !== itemId);
   if (txn) ticks.push({ itemId, amountSen: -txn.amountSen, at: Date.now(), txnId: txn.id });
-  else if (amountSen !== null) ticks.push({ itemId, amountSen, at: Date.now() });
+  else if (amountSen !== null) ticks.push({ itemId, amountSen, at: Date.now(), ...(via ? { via } : {}) });
   await putCycle({ ...c, ticks });
   if (txn && categoryId && txn.catSource !== 'manual') await updateTxn(txn.id, { categoryId, catSource: 'manual', transferPairId: null });
 }

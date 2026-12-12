@@ -1,6 +1,7 @@
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { registerSW } from 'virtual:pwa-register';
+import { applyRules } from './actions';
 import { getLastBackupAt, needsBackupReminder } from './backup';
 import { getMeta, seedIfEmpty, setMeta } from './db';
 import { useRoute } from './ui';
@@ -105,6 +106,11 @@ function App() {
 
 async function boot() {
   await seedIfEmpty();
+  // v4 narrowed the Shopee/Setel rules: recategorise once so old rule hits are undone.
+  if ((await getMeta('rulesV4')) === undefined) {
+    await applyRules();
+    await setMeta('rulesV4', true);
+  }
   render(<App />, document.getElementById('app')!);
   if ((await getMeta('persistRequested')) === undefined) await setMeta('persistRequested', (await navigator.storage?.persist?.()) ?? false);
 }

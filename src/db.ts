@@ -3,7 +3,7 @@ import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction, type St
 import type { AccountKind, Bank, ParsedStatement } from './parse/types';
 
 export const DB_NAME = 'duit-check';
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 /** How a category counts. Zakat (dengan tolakan) = pendapatan - keperluan. */
 export type Bucket = 'keperluan' | 'kehendak' | 'simpanan' | 'pendapatan' | 'pindahan';
@@ -98,7 +98,7 @@ export interface Commitment {
   /** for variable amounts: words in the bank description (cth TNB) used to estimate from past txns */
   keyword?: string;
   /** set = instalment: runs `months` months from `startMonth` (YYYY-MM), then drops off the checklist */
-  installment?: { startMonth: string; months: number };
+  installment?: { startMonth: string; months: number; paidBefore?: number; asOfMonth?: string; settledMonth?: string };
   categoryId: string;
   /** account it's paid from: a savings/current account (cash) or a credit card (adds to card bill) */
   accountId: string;
@@ -119,6 +119,8 @@ export interface Tick {
   at: number;
   /** the txn you picked as this payment (moves to the statement row when the statement replaces it) */
   txnId?: string;
+  /** unlinked tick: how you paid (cash / card / other). Missing on old ticks = the commitment's account. */
+  via?: 'cash' | 'card' | 'other';
 }
 
 export interface Envelope {
@@ -184,6 +186,14 @@ const migrations: Array<(db: IDBPDatabase<Schema>, tx: UpgradeTx) => void | Prom
     db.createObjectStore('commitments', { keyPath: 'id' });
     db.createObjectStore('cycles', { keyPath: 'id' });
   },
+  // v3 -> v4: default rules too broad (bills paid via Shopee/Setel became Shopping/Minyak)
+  async (_db, tx) => {
+    const store = tx.objectStore('rules');
+    for (const r of await store.getAll()) {
+      const keyword = NARROWED_RULES[r.keyword];
+      if (keyword) await store.put({ ...r, keyword, updatedAt: Date.now() });
+    }
+  },
 ];
 
 let dbPromise: Promise<IDBPDatabase<Schema>> | null = null;
@@ -208,11 +218,14 @@ export const uid = (): string =>
 
 export const TRANSFER_CATEGORY_ID = 'pindahan';
 
+/** v4: old default keyword -> narrower one. */
+export const NARROWED_RULES: Record<string, string> = { SHOPEE: 'SHOPEE MY MARKETPLACE', SETEL: 'SETEL FUEL' };
+
 type Seed = [emoji: string, name: string, bucket: Bucket, keywords: string[]];
 export const DEFAULT_CATEGORIES: Seed[] = [
   ['🍚', 'Groceries & barang dapur', 'keperluan', ['AEON CO', 'GIANT', 'LOTUS', 'MYDIN', 'JAYA GROCER', '99 SPEED', '7-ELEVEN', 'FAMILYMART', 'ECONSAVE', 'PASAR RAYA', 'MR DIY']],
   ['💡', 'Bil & utiliti', 'keperluan', ['TNB', 'AIR SELAN', 'UNIFI', 'YOODO', 'MAXIS', 'CELCOM', 'DIGI TELECOM', 'U MOBILE', 'INDAH WATER']],
-  ['⛽', 'Minyak & transport', 'keperluan', ['PETRONAS', 'SHELL', 'SETEL', 'CALTEX', 'BHPETROL', 'PETRON']],
+  ['⛽', 'Minyak & transport', 'keperluan', ['PETRONAS', 'SHELL', 'SETEL FUEL', 'CALTEX', 'BHPETROL', 'PETRON']],
   ['🛣️', 'Tol & parking', 'keperluan', ['TOLL', 'SPRINT', 'PARKING']],
   ['🏠', 'Rumah', 'keperluan', []],
   ['🩺', 'Kesihatan', 'keperluan', ['PHYSIO', 'KLINIK', 'CLINIC', 'HOSPITAL', 'FARMASI', 'PHARMACY', 'DR ']],
@@ -221,7 +234,7 @@ export const DEFAULT_CATEGORIES: Seed[] = [
   ['💳', 'Hutang & ansuran', 'keperluan', ['SPAYLATER', 'ATOME', 'AEON CREDIT', 'PAYLATER', 'MAJLIS AMANAH RAKYAT']],
   ['👨‍👩‍👧', 'Keluarga', 'keperluan', []],
   ['☕', 'Makan luar', 'kehendak', ['FOODPANDA', 'GRABFOOD', 'BISTRO', 'RESTORAN', 'WARUNG', 'KOPI', 'MCDONALD', 'KFC', 'STARBUCKS', 'ZUS ']],
-  ['🛍️', 'Shopping', 'kehendak', ['SHOPEE', 'LAZADA', 'DECATHLON', 'UNIQLO']],
+  ['🛍️', 'Shopping', 'kehendak', ['SHOPEE MY MARKETPLACE', 'LAZADA', 'DECATHLON', 'UNIQLO']],
   ['📺', 'Langganan', 'kehendak', ['APPLE.COM', 'NETFLIX', 'SPOTIFY', 'YOUTUBE', 'CLASSPASS']],
   ['✈️', 'Jalan2 & hiburan', 'kehendak', ['HOTEL', 'AIRASIA', 'AGODA']],
   ['🤲', 'Sedekah & derma', 'kehendak', ['MASJID', 'SURAU', 'HIDAYAH CENTRE', 'PERTUBUHAN', 'YAYASAN']],
@@ -452,7 +465,7 @@ export async function saveCommitment(input: Pick<Commitment, 'name' | 'amountSen
   const now = Date.now();
   const existing = input.id ? await d.get('commitments', input.id) : undefined;
   const order = existing?.order ?? (await d.getAll('commitments')).reduce((m, c) => Math.max(m, c.order + 1), 0);
-  const c: Commitment = { id: existing?.id ?? uid(), name, amountSen: input.amountSen, keyword: (input.keyword ?? '').trim().toUpperCase(), ...(inst ? { installment: { startMonth: inst.startMonth, months: inst.months } } : {}), categoryId: input.categoryId, accountId: input.accountId, order, createdAt: existing?.createdAt ?? now, updatedAt: now };
+  const c: Commitment = { id: existing?.id ?? uid(), name, amountSen: input.amountSen, keyword: (input.keyword ?? '').trim().toUpperCase(), ...(inst ? { installment: { startMonth: inst.startMonth, months: inst.months, ...(inst.paidBefore !== undefined ? { paidBefore: inst.paidBefore } : {}), ...(inst.asOfMonth ? { asOfMonth: inst.asOfMonth } : {}), ...(inst.settledMonth ? { settledMonth: inst.settledMonth } : {}) } } : {}), categoryId: input.categoryId, accountId: input.accountId, order, createdAt: existing?.createdAt ?? now, updatedAt: now };
   await d.put('commitments', c);
   return c;
 }

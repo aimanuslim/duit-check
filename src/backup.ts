@@ -1,4 +1,4 @@
-import { SCHEMA_VERSION, exportAll, getMeta, importAll, setMeta, BUCKETS, type UserData } from './db';
+import { SCHEMA_VERSION, exportAll, getMeta, importAll, setMeta, BUCKETS, NARROWED_RULES, type UserData } from './db';
 import { seal, unseal, type Sealed } from './crypto';
 
 export const APP_SLUG = 'duit-check';
@@ -28,6 +28,8 @@ const backupMigrations: Array<(data: any) => any> = [
   (d) => (isObj(d) && Array.isArray(d.categories) ? { ...d, categories: d.categories.map((c: any) => ({ ...c, zakatDeduct: c?.bucket === 'keperluan' })) } : d),
   // v2 -> v3: cycles + commitments
   (d) => (isObj(d) ? { ...d, commitments: d.commitments ?? [], cycles: d.cycles ?? [] } : d),
+  // v3 -> v4: narrower default rules
+  (d) => (isObj(d) && Array.isArray(d.rules) ? { ...d, rules: d.rules.map((r: any) => (NARROWED_RULES[r?.keyword] ? { ...r, keyword: NARROWED_RULES[r.keyword] } : r)) } : d),
 ];
 
 export class BackupError extends Error {}

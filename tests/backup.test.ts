@@ -66,6 +66,11 @@ describe('backup', () => {
     expect(f.data.categories.map((c) => c.zakatDeduct)).toEqual([true, false]);
   });
 
+  it('v3 backup: broad Shopee/Setel rules are narrowed', async () => {
+    const v3 = { app: 'duit-check', schemaVersion: 3, exportedAt: '', data: { accounts: [], statements: [], txns: [], categories: [], commitments: [], cycles: [], rules: [{ id: 'r', keyword: 'SETEL', categoryId: 'c', createdAt: 0, updatedAt: 0 }, { id: 'q', keyword: 'TNB', categoryId: 'c', createdAt: 0, updatedAt: 0 }] } };
+    expect((await parseBackup(JSON.stringify(v3))).data.rules.map((r) => r.keyword)).toEqual(['SETEL FUEL', 'TNB']);
+  });
+
   it('saveCategory never marks pendapatan as a deduction', async () => {
     const c = await saveCategory({ name: 'X', emoji: '', bucket: 'pendapatan', zakatDeduct: true });
     expect(c.zakatDeduct).toBe(false);

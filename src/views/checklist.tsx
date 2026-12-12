@@ -1,9 +1,9 @@
 import { useState } from 'preact/hooks';
 import { tickItem } from '../actions';
-import type { ChecklistItem } from '../cycle';
+import type { ChecklistItem, TickVia } from '../cycle';
 import { deleteCommitment, getMeta, isPending, saveCommitment, setMeta, type Commitment, type Txn } from '../db';
-import { installmentStatus, suggestInstallments, type InstallmentSuggestion } from '../installment';
-import { ESTIMATE_WINDOW, estimateCommitment, paymentCandidates, type Candidate } from '../cycle';
+import { addMonths, baseline, calendarN, installmentProgress, suggestInstallments, type InstallmentSuggestion } from '../installment';
+import { ESTIMATE_WINDOW, VIA_LABEL, estimateCommitment, paymentCandidates, type Candidate } from '../cycle';
 import { parseInput, rm } from '../money';
 import { Header, HelpLink, Money, Sheet, Toast, catLabel, monthName, shortDate, useAsync, type AllData } from '../ui';
 import { todayIso } from '../actions';
@@ -28,7 +28,7 @@ export function Checklist() {
   const addSuggestion = async (s: InstallmentSuggestion) => {
     await saveCommitment({ name: s.name, amountSen: s.amountSen, keyword: s.keyword, installment: s.installment, categoryId: '', accountId: s.accountId });
     x.reload();
-    setToast(`Ansuran ${s.name} ditambah`);
+    setToast(s.kind === 'bnpl' ? `${s.name} ditambah (amaun berubah)` : `Ansuran ${s.name} ditambah`);
   };
   const dismiss = async (s: InstallmentSuggestion) => {
     await setMeta('dismissedInstallments', [...dismissed, s.key]);
@@ -36,11 +36,11 @@ export function Checklist() {
   };
 
   const kwOf = (it: ChecklistItem) => commitments.find((c) => c.id === it.id)?.keyword ?? '';
+  // Ticking always asks how it was paid (method can change month to month); unticking is one tap.
   const toggle = async (it: ChecklistItem) => {
     if (!cycle) return;
-    if (it.tick) await tickItem(cycle, it.id, null);
-    else if (it.amountSen === null || it.estimated || paymentCandidates(it, cycle, d.txns, d.accounts, kwOf(it)).length) return setAmountFor(it);
-    else await tickItem(cycle, it.id, it.amountSen);
+    if (!it.tick) return setAmountFor(it);
+    await tickItem(cycle, it.id, null);
     x.reload();
   };
 
@@ -72,11 +72,19 @@ export function Checklist() {
       {suggestions.map((s) => (
         <div class="card suggest" key={s.key}>
           <p class="small">
-            💡 Nampak ansuran dlm statement: <b>{s.name}</b> ({s.n}/{s.installment.months} dlm statement terakhir) · {rm(s.amountSen)}/bulan · {d.accMap.get(s.accountId)?.name}. Tamat {monthLabel(installmentStatus(s.installment, s.amountSen, month).endMonth)}.
+            {s.kind === 'bnpl' ? (
+              <>
+                💡 Nampak bayaran <b>{s.name}</b>. Satu repayment boleh cover banyak pembelian, so track sbg <b>satu komitmen amaun berubah</b> (keyword <code>{s.keyword}</code>), bukan satu ansuran setiap pembelian.
+              </>
+            ) : (
+              <>
+                💡 Nampak ansuran dlm statement: <b>{s.name}</b> ({s.n}/{s.installment!.months} dlm statement terakhir) · {rm(s.amountSen!)}/bulan · {d.accMap.get(s.accountId)?.name}. Tamat {monthLabel(addMonths(s.installment!.startMonth, s.installment!.months - 1))}.
+              </>
+            )}
           </p>
           <div class="row gap">
             <button class="btn small primary" onClick={() => addSuggestion(s)}>
-              Tambah sbg ansuran
+              {s.kind === 'bnpl' ? 'Tambah sbg komitmen' : 'Tambah sbg ansuran'}
             </button>
             <button class="btn small ghost" onClick={() => dismiss(s)}>
               Abaikan
@@ -86,7 +94,7 @@ export function Checklist() {
       ))}
 
       <ul class="list checklist">
-        {(cycle ? items : commitments.map((c) => ({ id: c.id, name: c.name, amountSen: c.amountSen, estimated: c.amountSen === null, estimate: null, inst: c.installment && c.amountSen ? installmentStatus(c.installment, c.amountSen, month) : null, categoryId: c.categoryId, accountId: c.accountId, fromCard: false, isBill: false, billDate: '', tick: null, matchedTxnId: null, coveredBy: null }))).map((it) => {
+        {(cycle ? items : commitments.map((c) => ({ id: c.id, name: c.name, amountSen: c.amountSen, estimated: c.amountSen === null, estimate: null, inst: null, categoryId: c.categoryId, accountId: c.accountId, fromCard: false, isBill: false, billDate: '', tick: null, matchedTxnId: null, coveredBy: null, via: null }))).map((it) => {
           const com = commitments.find((c) => c.id === it.id);
           return (
             <li key={it.id} class="row gap">
@@ -102,14 +110,15 @@ export function Checklist() {
                   </small>
                   {it.inst && (
                     <small class="muted">
-                      Ansuran {it.inst.n}/{it.inst.months} · tamat {monthLabel(it.inst.endMonth)} · baki {rm(it.inst.remainingAfterSen)} lepas ni
-                      {it.inst.n === it.inst.months && ' · 🎉 bulan terakhir'}
+                      Ansuran · dah bayar {it.inst.paid}/{it.inst.months} · tamat {monthLabel(it.inst.endMonth)} · baki {rm(it.inst.remainingAfterSen)} lepas ni
+                      {it.inst.late > 0 && <b class="warn"> · ⚠️ lewat {it.inst.late} bulan</b>}
+                      {com?.installment?.settledMonth === month ? ' · settle bulan ni' : it.inst.paid + (it.inst.paidThisMonth ? 0 : 1) >= it.inst.months && ' · 🎉 terakhir'}
                     </small>
                   )}
                   {!it.tick && it.estimated && (
                     <small class="muted">
                       {it.estimate
-                        ? `~ tertinggi ${it.estimate.months} ${it.estimate.source === 'txns' ? 'bulan' : 'cycle'} lepas · purata ${rm(it.estimate.avgSen)} · isi amaun sebenar masa tick`
+                        ? `~ tertinggi ${it.estimate.months} bulan lepas${it.estimate.source === 'txns' ? ' (keyword)' : ' (bayaran yg ditick)'} · purata ${rm(it.estimate.avgSen)} · isi amaun sebenar masa tick`
                         : 'Amaun berubah — isi masa tick'}
                     </small>
                   )}
@@ -119,7 +128,7 @@ export function Checklist() {
                       {(() => {
                         const t = it.matchedTxnId ? d.txns.find((x) => x.id === it.matchedTxnId) : null;
                         if (t) return `✅ Dibayar · ${t.merchant || t.description} ${rm(t.amountSen)} · ${shortDate(t.date)}${it.tick!.txnId ? '' : ' (padan auto)'}`;
-                        return `✅ Dah tick ${it.fromCard ? '(masuk bil kad)' : '(transaksi belum masuk)'}`;
+                        return it.via === 'other' ? '✅ Dah tick · lain-lain (x ditolak lagi)' : it.via === 'card' ? '✅ Dah tick · kad (masuk bil kad depan)' : '✅ Dah tick · Savers (transaksi belum masuk)';
                       })()}
                     </small>
                   )}
@@ -139,14 +148,14 @@ export function Checklist() {
           <summary class="small muted">Ansuran x aktif cycle ni ({offList.length})</summary>
           <ul class="list">
             {offList.map((c) => {
-              const st = installmentStatus(c.installment!, c.amountSen!, month);
+              const st = installmentProgress(c, month, x.cycles, d.txns, d.accounts, x.statements)!;
               return (
                 <li key={c.id} class="row between">
                   <span>
                     {c.name}
                     <br />
                     <small class="muted">
-                      {st.state === 'ended' ? `Tamat ${monthLabel(st.endMonth)}` : `Mula ${monthLabel(c.installment!.startMonth)}`} · {rm(c.amountSen!)} × {c.installment!.months}
+                      {st.state === 'settled' ? `Settle ${monthLabel(c.installment!.settledMonth!)}` : st.state === 'ended' ? `Selesai · ${st.paid}/${st.months} dibayar` : `Mula ${monthLabel(c.installment!.startMonth)}`} · {rm(c.amountSen!)} × {c.installment!.months}
                     </small>
                   </span>
                   <button class="icon-btn" aria-label={`Edit ${c.name}`} onClick={() => setEdit(c)}>
@@ -160,15 +169,15 @@ export function Checklist() {
       )}
       {!items.length && !commitments.length && <p class="muted small">Tambah komitmen bulanan kau: sewa, PTPTN, ASB, takaful, duit mak ayah… Bil kad muncul auto dari statement.</p>}
 
-      {edit && <CommitmentSheet d={d} com={edit === 'new' ? null : edit} onClose={() => setEdit(null)} onDone={(m) => (setEdit(null), x.reload(), setToast(m))} />}
+      {edit && <CommitmentSheet d={d} com={edit === 'new' ? null : edit} month={month} onClose={() => setEdit(null)} onDone={(m) => (setEdit(null), x.reload(), setToast(m))} />}
       {amountFor && cycle && (
         <TickSheet
           item={amountFor}
           d={d}
           candidates={paymentCandidates(amountFor, cycle, d.txns, d.accounts, kwOf(amountFor))}
           onClose={() => setAmountFor(null)}
-          onSave={async (sen, txn) => {
-            await tickItem(cycle, amountFor.id, sen, txn, amountFor.isBill ? 'pindahan' : amountFor.categoryId);
+          onSave={async (sen, txn, via) => {
+            await tickItem(cycle, amountFor.id, sen, txn, amountFor.isBill ? 'pindahan' : amountFor.categoryId, via);
             setAmountFor(null);
             x.reload();
             if (txn) setToast('Ditick & dipautkan dgn transaksi');
@@ -182,7 +191,7 @@ export function Checklist() {
 
 const val = (e: Event) => (e.target as HTMLInputElement).value;
 
-function CommitmentSheet(props: { d: AllData; com: Commitment | null; onClose: () => void; onDone: (m: string) => void }) {
+function CommitmentSheet(props: { d: AllData; com: Commitment | null; month: string; onClose: () => void; onDone: (m: string) => void }) {
   const c = props.com;
   const [name, setName] = useState(c?.name ?? '');
   const [amount, setAmount] = useState(c?.amountSen ? String(c.amountSen / 100) : '');
@@ -191,6 +200,11 @@ function CommitmentSheet(props: { d: AllData; com: Commitment | null; onClose: (
   const [isInst, setIsInst] = useState(!!c?.installment);
   const [startMonth, setStartMonth] = useState(c?.installment?.startMonth ?? todayIso().slice(0, 7));
   const [months, setMonths] = useState(c?.installment ? String(c.installment.months) : '12');
+  // Payments already made before now (the app can't see older ones). Default: what the calendar says.
+  const base = c?.installment ? baseline(c as Commitment & { installment: NonNullable<Commitment['installment']> }) : null;
+  const calPaid = Math.min(Number(months) || 0, Math.max(0, calendarN({ startMonth }, props.month) - 1));
+  const [paidText, setPaidText] = useState(base ? String(base.paidBefore) : '');
+  const paidBefore = paidText.trim() === '' ? calPaid : Math.max(0, Math.round(Number(paidText) || 0));
   const [acc, setAcc] = useState(c?.accountId ?? props.d.accounts.find((a) => a.kind === 'savings' || a.kind === 'current')?.id ?? props.d.accounts[0]?.id ?? '');
   const sen = parseInput(amount);
   return (
@@ -218,6 +232,13 @@ function CommitmentSheet(props: { d: AllData; com: Commitment | null; onClose: (
             </label>
           </div>
         )}
+        {isInst && (
+          <label class="field">
+            <span>Dah bayar berapa kali (sebelum bulan ni)</span>
+            <input inputMode="numeric" value={paidText} onInput={(e) => setPaidText(val(e))} placeholder={String(calPaid)} aria-describedby="paid-help" />
+            <small id="paid-help" class="muted">Kosong = ikut kalendar ({calPaid}). Lepas ni app kira sendiri dari tick & caj yg dia nampak.</small>
+          </label>
+        )}
         <label class="field">
           <span>{isInst ? 'Amaun sebulan (RM)' : 'Amaun setiap cycle (RM, optional)'}</span>
           <input inputMode="decimal" value={amount} onInput={(e) => setAmount(val(e))} placeholder="kosong = berubah2" aria-describedby="amt-help" />
@@ -234,7 +255,7 @@ function CommitmentSheet(props: { d: AllData; com: Commitment | null; onClose: (
             ))}
           </select>
         </label>
-        {isInst && <small class="muted">Ansuran kat kad (EPP, cth XIAOMI 11th/12)? Pilih <b>kad tu</b> — dia masuk bil kad, x tolak cash 2 kali. Atome / AEON yg kau bayar dari Savers → pilih Savers.</small>}
+        <small class="muted">Akaun biasa je — bulan yg kau bayar guna method lain, pilih masa tick. Caj ansuran dlm statement mana2 kad yg kau bayar cycle ni dikesan auto.</small>
         <label class="field">
           <span>Kategori</span>
           <select value={cat} onChange={(e) => setCat(val(e))}>
@@ -255,7 +276,15 @@ function CommitmentSheet(props: { d: AllData; com: Commitment | null; onClose: (
               name,
               amountSen: amount.trim() === '' ? null : sen,
               keyword: isInst ? keyword || name : keyword,
-              installment: isInst ? { startMonth, months: Math.round(Number(months)) } : undefined,
+              installment: isInst
+                ? {
+                    startMonth,
+                    months: Math.round(Number(months)),
+                    // keep the old baseline unless you changed it
+                    ...(base && paidText === String(base.paidBefore) ? base : { paidBefore, asOfMonth: addMonths(props.month, -1) }),
+                    ...(c?.installment?.settledMonth ? { settledMonth: c.installment.settledMonth } : {}),
+                  }
+                : undefined,
               categoryId: cat,
               accountId: acc,
             });
@@ -264,6 +293,18 @@ function CommitmentSheet(props: { d: AllData; com: Commitment | null; onClose: (
         >
           Simpan
         </button>
+        {c?.installment && !c.installment.settledMonth && (
+          <button
+            class="btn ghost block"
+            onClick={async () => {
+              if (!confirm(`Settle awal "${c.name}"? Dia kekal dlm checklist cycle ni (tick dgn amaun langsai), lepas tu hilang.`)) return;
+              await saveCommitment({ ...c, installment: { ...c.installment!, settledMonth: props.month } });
+              props.onDone('Ditanda settle awal');
+            }}
+          >
+            Settle awal (dah langsai)
+          </button>
+        )}
         {c && (
           <button
             class="btn danger-ghost block"
@@ -281,16 +322,17 @@ function CommitmentSheet(props: { d: AllData; com: Commitment | null; onClose: (
   );
 }
 
-/** Tick a commitment: pick the txn that paid it (best guesses first), or just tick with an amount. */
-function TickSheet(props: { item: ChecklistItem; d: AllData; candidates: Candidate[]; onClose: () => void; onSave: (sen: number | null, txn?: Txn) => void }) {
+/** Tick a commitment: pick the txn that paid it (best guesses first), or tick with an amount and how you paid. */
+function TickSheet(props: { item: ChecklistItem; d: AllData; candidates: Candidate[]; onClose: () => void; onSave: (sen: number | null, txn?: Txn, via?: TickVia) => void }) {
   const [amount, setAmount] = useState(props.item.amountSen ? String(props.item.amountSen / 100) : '');
+  const [via, setVia] = useState<TickVia>(props.item.fromCard ? 'card' : 'cash');
   const sen = parseInput(amount);
   return (
     <Sheet title={props.item.name} onClose={props.onClose}>
       <div class="form">
         {props.candidates.length > 0 && (
           <>
-            <p class="small">Transaksi mana satu bayaran ni? Tap utk tick & pautkan:</p>
+            <p class="small">Transaksi mana satu bayaran ni? Tap utk tick & pautkan (Savers & semua kad):</p>
             <ul class="list">
               {props.candidates.map(({ txn, reason }) => (
                 <li key={txn.id} class="tap" onClick={() => props.onSave(null, txn)}>
@@ -308,14 +350,27 @@ function TickSheet(props: { item: ChecklistItem; d: AllData; candidates: Candida
                 </li>
               ))}
             </ul>
-            <p class="muted small">X jumpa? Tampal screenshot MAE dulu (Import → 📱 MAE), atau tick je tanpa pautan:</p>
+            <p class="muted small">X jumpa? Tampal screenshot MAE dulu (Import → 📱 MAE), atau tick je:</p>
           </>
         )}
         <label class="field">
           <span>Berapa kau bayar (RM)?</span>
           <input class="big-input" inputMode="decimal" value={amount} onInput={(e) => setAmount(val(e))} />
         </label>
-        <button class={`btn block ${props.candidates.length ? 'ghost' : 'primary'}`} disabled={!(sen > 0)} onClick={() => props.onSave(sen)}>
+        <fieldset class="field via">
+          <legend>Bayar guna</legend>
+          {(['cash', 'card', 'other'] as const).map((v) => (
+            <label key={v} class="check">
+              <input type="radio" name="via" checked={via === v} onChange={() => setVia(v)} />
+              <span>
+                {VIA_LABEL[v]}
+                <br />
+                <small class="muted">{v === 'cash' ? 'Cash ditolak sekarang' : v === 'card' ? 'Masuk bil kad cycle depan' : 'Dah keluar masa ATM / topup — x ditolak lagi'}</small>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+        <button class={`btn block ${props.candidates.length ? 'ghost' : 'primary'}`} disabled={!(sen > 0)} onClick={() => props.onSave(sen, undefined, via)}>
           Tick je{props.candidates.length ? ' (tanpa pautan)' : ''}
         </button>
       </div>
@@ -334,7 +389,7 @@ function KeywordField(props: { d: AllData; keyword: string; setKeyword: (v: stri
         {props.keyword.trim().length < 2
           ? 'App cari bayaran lepas dlm transaksi kau guna perkataan ni. Kosong = guna amaun yg kau tick cycle2 lepas.'
           : est
-            ? `Jumpa ${est.months} bulan · tertinggi ${rm(est.maxSen)} · purata ${rm(est.avgSen)}`
+            ? `Jumpa ${est.months} bulan · tertinggi ${rm(est.maxSen)} · purata ${rm(est.avgSen)}. Lepas kau mula tick, bayaran yg ditick yg diguna — tak kira gateway.`
             : 'Takde transaksi jumpa dgn keyword ni.'}
       </small>
     </label>
