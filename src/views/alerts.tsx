@@ -3,6 +3,7 @@ import { alertTxnId, saveAlerts, undoAlerts } from '../actions';
 import { alreadyInStatement, parseAlerts, type AlertTxn } from '../alerts';
 import { isPending } from '../db';
 import { Money, Toast, shortDate, useData } from '../ui';
+import { Icon } from '../icons';
 
 interface Row extends AlertTxn {
   on: boolean;
@@ -53,7 +54,7 @@ export function AlertImport() {
     setRows(null);
     setText('');
     reload();
-    setToast({ text: `⏳ ${ids.length} transaksi sementara disimpan`, undo: ids });
+    setToast({ text: `${ids.length} transaksi sementara disimpan`, undo: ids });
   };
 
   if (!d.accounts.length)
@@ -70,7 +71,7 @@ export function AlertImport() {
           MAE → pilih akaun → <b>Transaction History</b> → screenshot → Share → Shortcut <b>Duit Check alert</b> → buka app → tekan butang bawah. <a href="/panduan.html#alert">Cara setup</a>
         </p>
         <button class="btn primary block" onClick={paste}>
-          📋 Tampal dari clipboard
+          <Icon name="clipboard-text" /> Tampal dari clipboard
         </button>
         <details>
           <summary class="small muted">Atau paste / edit teks sendiri</summary>
@@ -81,14 +82,16 @@ export function AlertImport() {
         </details>
         {err && (
           <p class="warn" role="alert">
-            ⚠️ {err}
+            <Icon name="warning" class="warn" /> {err}
           </p>
         )}
       </div>
 
       {pendingCount > 0 && !rows && (
         <a class="banner soft" href="#/txns?src=pending">
-          ⏳ {pendingCount} transaksi sementara menunggu statement. Tengok →
+          <span>
+            <Icon name="hourglass-medium" /> {pendingCount} transaksi sementara menunggu statement. Tengok →
+          </span>
         </a>
       )}
 
@@ -122,7 +125,23 @@ export function AlertImport() {
                       </span>
                       <small class="muted">{r.description}</small>
                       <span class="status">
-                        {st === 'saved' ? '↺ Dah disimpan sebelum ni' : st === 'statement' ? '📄 Dah ada dlm statement — x ditick' : r.dateGuessed ? '❓ Tarikh agak — semak' : '✅ Sedia'}
+                        {st === 'saved' ? (
+                          <>
+                            <Icon name="arrows-clockwise" /> Dah disimpan sebelum ni
+                          </>
+                        ) : st === 'statement' ? (
+                          <>
+                            <Icon name="file-pdf" /> Dah ada dlm statement — x ditick
+                          </>
+                        ) : r.dateGuessed ? (
+                          <>
+                            <Icon name="question" class="warn" /> Tarikh agak — semak
+                          </>
+                        ) : (
+                          <>
+                            <Icon name="check-circle" class="ok" /> Sedia
+                          </>
+                        )}
                       </span>
                     </span>
                   </label>
@@ -138,7 +157,9 @@ export function AlertImport() {
           </ul>
           {unknown.length > 0 && (
             <details>
-              <summary class="small warn">⚠️ {unknown.length} baris x dapat dipadankan dgn amaun</summary>
+              <summary class="small warn">
+                <Icon name="warning" /> {unknown.length} baris x dapat dipadankan dgn amaun
+              </summary>
               {unknown.map((u, i) => (
                 <p class="small muted raw" key={i}>
                   {u}

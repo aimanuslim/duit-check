@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 import { BackupError, NeedsPassphrase, applyImport, exportToUser, getLastBackupAt, parseBackup, summarize, type BackupFile } from '../backup';
 import { deleteAll, getMeta, seedIfEmpty } from '../db';
 import { Header, HelpLink, Sheet, Toast, useAsync } from '../ui';
+import { Icon } from '../icons';
 
 export function Settings() {
   const [info, reload] = useAsync(async () => ({ last: await getLastBackupAt(), persist: await getMeta<boolean>('persistRequested') }));
@@ -12,7 +13,7 @@ export function Settings() {
 
   const doExport = async (dated: boolean) => {
     if ((await exportToUser(dated, pass)) !== false) {
-      setToast(pass ? 'Backup berkunci dah export 🔐' : 'Backup dah export');
+      setToast(pass ? 'Backup berkunci dah export' : 'Backup dah export');
       reload();
     }
   };
@@ -35,7 +36,9 @@ export function Settings() {
     <main>
       <Header title="Backup & settings" back="/more" action={<HelpLink section="backup" />} />
       <section class="card form">
-        <h3>💾 Backup</h3>
+        <h3>
+          <Icon name="floppy-disk" class="brand" /> Backup
+        </h3>
         <p class="muted small">
           Data duduk dalam phone ni je. Last backup: {info?.last ? new Date(info.last).toLocaleString('ms-MY') : 'belum pernah'}.
         </p>
@@ -56,12 +59,24 @@ export function Settings() {
       </section>
 
       <section class="card">
-        <h3>📦 Storage</h3>
-        <p class="small">{info?.persist ? 'Persistent ✅ (browser x buang auto)' : 'Best-effort ⚠️ — browser boleh buang kalau storage penuh. Selalu backup.'}</p>
+        <h3>
+          <Icon name="hard-drives" class="brand" /> Storage
+        </h3>
+        <p class="small">{info?.persist ? (
+            <>
+              <Icon name="check-circle" class="ok" /> Persistent (browser x buang auto)
+            </>
+          ) : (
+            <>
+              <Icon name="warning" class="warn" /> Best-effort — browser boleh buang kalau storage penuh. Selalu backup.
+            </>
+          )}</p>
       </section>
 
       <section class="card form">
-        <h3>🧨 Padam semua data</h3>
+        <h3>
+          <Icon name="trash" class="bad" /> Padam semua data
+        </h3>
         <button class="btn danger-ghost block" onClick={() => setWipe(true)}>
           Padam semua…
         </button>
@@ -82,7 +97,7 @@ export function Settings() {
                     if (!confirm('Replace: semua data sekarang diganti dgn backup ni. Confirm?')) return;
                     await applyImport(pending.file!, 'replace');
                     setPending(null);
-                    setToast('Data diganti dari backup ✅');
+                    setToast('Data diganti dari backup');
                   }}
                 >
                   Replace semua
@@ -93,7 +108,7 @@ export function Settings() {
                     if (!confirm('Merge: gabung ikut id, yg lagi baru menang. Confirm?')) return;
                     await applyImport(pending.file!, 'merge');
                     setPending(null);
-                    setToast('Backup digabung ✅');
+                    setToast('Backup digabung');
                   }}
                 >
                   Merge

@@ -4,6 +4,7 @@ import { deleteTxns, isPending, updateTxn, type Txn } from '../db';
 import { suggestCategory } from '../engine';
 import { rm } from '../money';
 import { CategoryPicker, Empty, Header, HelpLink, Money, Sheet, Toast, catLabel, shortDate, useData, type AllData } from '../ui';
+import { Icon } from '../icons';
 
 const SOURCE: Record<Txn['catSource'], string> = { manual: 'kau set sendiri', transfer: 'auto: pindahan antara akaun kau', rule: 'auto: ikut keyword', '': '' };
 
@@ -28,7 +29,7 @@ export function Txns({ query }: { query: string }) {
     );
   }, [d, query, search]);
   if (!d) return null;
-  const title = q.get('src') === 'pending' ? '⏳ Sementara (dari MAE)' : cat ? (cat === 'none' ? '❓ Belum kategori' : catLabel(d.catMap.get(cat))) : 'Transaksi';
+  const title = q.get('src') === 'pending' ? 'Sementara (dari MAE)' : cat ? (cat === 'none' ? 'Belum kategori' : catLabel(d.catMap.get(cat))) : 'Transaksi';
   const sum = rows.reduce((s, t) => s + t.amountSen, 0);
   const cur = open ? d.txns.find((t) => t.id === open) : undefined;
 
@@ -47,7 +48,7 @@ export function Txns({ query }: { query: string }) {
           <li key={t.id} class="tap txn" onClick={() => setOpen(t.id)}>
             <div class="row between">
               <strong class="ellipsis">
-                {isPending(t) && <span title="Sementara: dari screenshot / manual, tunggu statement">⏳ </span>}
+                {isPending(t) && <Icon name="hourglass-medium" class="warn" label="Sementara: dari screenshot / manual, tunggu statement" />} 
                 {t.merchant || t.description}
               </strong>
               <Money sen={t.amountSen} />
@@ -93,7 +94,7 @@ function TxnSheet(props: { t: Txn; d: AllData; onClose: () => void; onDone: (msg
     if (note !== t.note) await updateTxn(t.id, { note: note.trim() });
     if (categoryId && makeRule && keyword.trim().length >= 2) {
       const n = await addRule(keyword, categoryId);
-      return props.onDone(`Rule "${keyword.trim().toUpperCase()}" dibuat · ${n} transaksi lain ikut sekali ✨`);
+      return props.onDone(`Rule "${keyword.trim().toUpperCase()}" dibuat · ${n} transaksi lain ikut sekali`);
     }
     props.onDone();
   };
@@ -134,7 +135,7 @@ function TxnSheet(props: { t: Txn; d: AllData; onClose: () => void; onDone: (msg
         </p>
         {sug && (
           <button class="btn ghost block" onClick={() => pick(sug.categoryId)}>
-            💡 Cadangan: {catLabel(d.catMap.get(sug.categoryId))} ({sug.count} similar)
+            <Icon name="lightbulb" /> Cadangan: {catLabel(d.catMap.get(sug.categoryId))} ({sug.count} similar)
           </button>
         )}
         <label class="check">
@@ -152,7 +153,7 @@ function TxnSheet(props: { t: Txn; d: AllData; onClose: () => void; onDone: (msg
         <CategoryPicker cats={d.cats} value={t.categoryId} onPick={pick} />
         {t.catSource === 'manual' && (
           <button class="btn ghost block" onClick={() => pick('')}>
-            ↩️ Balik auto (ikut rule)
+            <Icon name="arrow-counter-clockwise" /> Balik auto (ikut rule)
           </button>
         )}
         {isPending(t) && (

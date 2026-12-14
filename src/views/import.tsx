@@ -7,6 +7,7 @@ import { PasswordNeeded, pdfToLines } from '../parse/pdf';
 import type { ParsedStatement } from '../parse/types';
 import { Header, HelpLink, Toast, useAsync, usePref } from '../ui';
 import { AlertImport } from './alerts';
+import { Icon } from '../icons';
 
 interface Item {
   name: string;
@@ -34,13 +35,13 @@ export function Import() {
   const [tab, setTab] = usePref<'pdf' | 'alert'>('importTab', 'pdf');
   return (
     <main>
-      <Header title="Import ⬆️" action={<HelpLink section={tab === 'alert' ? 'alert' : 'import'} />} />
+      <Header title="Import" action={<HelpLink section={tab === 'alert' ? 'alert' : 'import'} />} />
       <div class="seg" role="tablist" aria-label="Jenis import">
         <button role="tab" aria-selected={tab === 'pdf'} class={tab === 'pdf' ? 'on' : ''} onClick={() => setTab('pdf')}>
-          📄 Statement PDF
+          <Icon name="file-pdf" /> Statement PDF
         </button>
         <button role="tab" aria-selected={tab === 'alert'} class={tab === 'alert' ? 'on' : ''} onClick={() => setTab('alert')}>
-          📱 MAE
+          <Icon name="device-mobile" /> MAE
         </button>
       </div>
       {tab === 'pdf' ? <PdfImport /> : <AlertImport />}
@@ -77,7 +78,7 @@ function PdfImport() {
     if (!it.parsed) return;
     try {
       const r = await importStatement(it.parsed, it.keep);
-      update(i, { ...it, done: `✅ ${r.count} transaksi masuk, ${r.categorised} dah auto-kategori${r.matched ? `, ${r.matched} ⏳ alert diganti` : ''}` });
+      update(i, { ...it, done: `${r.count} transaksi masuk, ${r.categorised} dah auto-kategori${r.matched ? `, ${r.matched} transaksi sementara diganti` : ''}` });
       reload();
     } catch (e) {
       update(i, { ...it, error: (e as Error).message });
@@ -88,7 +89,9 @@ function PdfImport() {
     <>
       <label class="drop">
         <input type="file" accept="application/pdf,.pdf" multiple onChange={(e) => pick((e.target as HTMLInputElement).files)} />
-        <span>{busy ? 'Tengah baca PDF…' : '📄 Pilih PDF statement (boleh banyak sekali)'}</span>
+        <span>
+          <Icon name="file-pdf" class="lg brand" /> {busy ? 'Tengah baca PDF…' : 'Pilih PDF statement (boleh banyak sekali)'}
+        </span>
         <small class="muted">Maybank simpanan/semasa, Maybank kad kredit, AmBank kad kredit. Semua proses dalam phone ni, x upload mana2.</small>
       </label>
 
@@ -96,7 +99,11 @@ function PdfImport() {
         <div class="card" key={i}>
           <p class="muted small ellipsis">{it.name}</p>
           {it.needsPass && <PassRetry error={it.error!} onTry={async (p) => update(i, await load(it.name, it.buf, p))} />}
-          {it.error && !it.needsPass && <p class="warn">⚠️ {it.error}</p>}
+          {it.error && !it.needsPass && (
+            <p class="warn">
+              <Icon name="warning" /> {it.error}
+            </p>
+          )}
           {it.parsed && (
             <>
               <h3>{it.parsed.label}</h3>
@@ -129,7 +136,7 @@ function PdfImport() {
                           </b>{' '}
                           <small class="muted">{n} transaksi</small>
                           <br />
-                          {c.ok ? '✅' : '❌'} baki {rm(c.openingSen)} → {rm(c.closingSen)}
+                          {c.ok ? <Icon name="check-circle" class="ok" label="Baki match" /> : <Icon name="x-circle" class="bad" label="Baki x match" />} baki {rm(c.openingSen)} → {rm(c.closingSen)}
                           {!c.ok && <span class="warn"> (kira: {rm(c.computedSen)}, beza {rm(c.computedSen - c.closingSen)})</span>}
                           {!on && <small class="muted"> · x diimport</small>}
                         </span>
@@ -140,7 +147,9 @@ function PdfImport() {
               </ul>
               {it.parsed.accounts.length > 1 && !it.done && !it.dup && <p class="muted small">Untick akaun yg kau x guna — pilihan ni diingat utk import akan datang.</p>}
               {it.done ? (
-                <p>{it.done}</p>
+                <p>
+                  <Icon name="check-circle" class="ok" /> {it.done}
+                </p>
               ) : it.dup ? (
                 <p class="warn">Statement ni dah ada. Skip.</p>
               ) : (
@@ -158,7 +167,7 @@ function PdfImport() {
         {stmts?.map((s) => (
           <li key={s.id} class="row between">
             <span>
-              {s.reconciled ? '✅' : '❌'} {s.label}
+              {s.reconciled ? <Icon name="check-circle" class="ok" label="Baki match" /> : <Icon name="x-circle" class="bad" label="Baki x match" />} {s.label}
               <br />
               <small class="muted">
                 {s.statementDate} · {s.txnCount} transaksi
@@ -174,7 +183,7 @@ function PdfImport() {
                 setToast('Statement dibuang');
               }}
             >
-              🗑
+              <Icon name="trash" />
             </button>
           </li>
         ))}

@@ -2,6 +2,7 @@ import { BUCKET_LABEL } from '../db';
 import { rm } from '../money';
 import { byCategory, inPeriod, totals } from '../report';
 import { Empty, Header, HelpLink, Money, PeriodPicker, catLabel, monthName, nav, useData, usePref, yearsOf } from '../ui';
+import { Icon } from '../icons';
 
 export function Overview() {
   const [d] = useData();
@@ -12,13 +13,15 @@ export function Overview() {
   if (!d.txns.length)
     return (
       <main>
-        <Header title="Duit Check 💸" action={<HelpLink section="mula" />} />
+        <Header title="Duit Check" action={<HelpLink section="mula" />} />
         <Empty>
           <p>Takde data lagi. Import statement PDF dulu (Maybank / AmBank).</p>
           <a class="btn primary" href="#/import">
-            ⬆️ Import statement
+            <Icon name="upload-simple" /> Import statement
           </a>
-          <a href="/panduan.html">📖 Baca panduan dulu</a>
+          <a href="/panduan.html">
+            <Icon name="book-open" /> Baca panduan dulu
+          </a>
         </Empty>
       </main>
     );
@@ -39,7 +42,7 @@ export function Overview() {
 
   return (
     <main>
-      <Header title="Duit lari mana 💸" action={<HelpLink section="overview" />} />
+      <Header title="Duit lari mana" action={<HelpLink section="overview" />} />
       <PeriodPicker years={years} year={y} month={month} onChange={(a, b) => (setYear(a), setMonth(b))} />
       <select class="block-select" value={acc} onChange={(e) => setAcc((e.target as HTMLSelectElement).value)} aria-label="Akaun">
         <option value="">Semua akaun</option>
@@ -52,7 +55,7 @@ export function Overview() {
 
       {tot.belumCount > 0 && (
         <button class="banner soft block" onClick={() => goTxns('cat=none')}>
-          ❓ {tot.belumCount} transaksi belum kategori ({rm(-tot.belum)}). Tap utk sort.
+          <Icon name="question" class="warn" /> {tot.belumCount} transaksi belum kategori ({rm(-tot.belum)}). Tap utk sort.
         </button>
       )}
 

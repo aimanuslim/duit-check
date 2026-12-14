@@ -2,6 +2,7 @@ import type { ComponentChildren } from 'preact';
 import { useCallback, useEffect, useState } from 'preact/hooks';
 import { BUCKETS, BUCKET_LABEL, listAccounts, listCategories, listRules, listTxns, type Account, type Category, type Rule, type Txn } from './db';
 import { rm } from './money';
+import { Icon } from './icons';
 
 export const nav = (path: string) => {
   location.hash = path;
@@ -73,7 +74,7 @@ export function usePref<T>(key: string, init: T): [T, (v: T) => void] {
 /** "?" that opens the guide at the section for this screen. Same place on every screen. */
 export const HelpLink = ({ section }: { section: string }) => (
   <a class="icon-btn help-link" href={`/panduan.html#${section}`} aria-label="Panduan utk skrin ni">
-    ?
+    <Icon name="question" />
   </a>
 );
 
@@ -82,7 +83,7 @@ export function Header(props: { title: string; back?: string; action?: Component
     <header class="top">
       {props.back && (
         <a class="icon-btn" href={`#${props.back}`} aria-label="Back">
-          ‹
+          <Icon name="caret-left" />
         </a>
       )}
       <h1>{props.title}</h1>
@@ -103,7 +104,7 @@ export function Sheet(props: { title: string; onClose: () => void; children: Com
         <div class="sheet-head">
           <h2>{props.title}</h2>
           <button class="icon-btn" aria-label="Tutup" onClick={props.onClose}>
-            ×
+            <Icon name="x" />
           </button>
         </div>
         {props.children}
@@ -131,7 +132,7 @@ export function Toast(props: { text: string; action?: { label: string; run: () =
 
 export const Money = ({ sen, plain }: { sen: number; plain?: boolean }) => <span class={`money ${plain ? '' : sen < 0 ? 'out' : 'in'}`}>{rm(sen)}</span>;
 
-export const catLabel = (c: Category | undefined | null) => (c ? `${c.emoji} ${c.name}` : '❓ Belum kategori');
+export const catLabel = (c: Category | undefined | null) => (c ? `${c.emoji} ${c.name}` : 'Belum kategori');
 
 /** Grid of categories grouped by bucket. */
 export function CategoryPicker(props: { cats: Category[]; value: string; onPick: (id: string) => void }) {

@@ -4,6 +4,7 @@ import { cycleState, estimateCash, salaryHint } from '../cycle';
 import { listCommitments, listCycles, listStatements, type Cycle } from '../db';
 import { fmt, parseInput, rm } from '../money';
 import { CategoryPicker, Empty, Header, HelpLink, Money, Sheet, Toast, catLabel, shortDate, useAsync, useData, usePref, type AllData } from '../ui';
+import { Icon } from '../icons';
 
 export function useCycleData() {
   const [d, reloadD] = useData();
@@ -36,10 +37,10 @@ export function CyclePage() {
 
   return (
     <main>
-      <Header title="Cycle gaji 💸" action={<HelpLink section="cycle" />} />
+      <Header title="Cycle gaji" action={<HelpLink section="cycle" />} />
       {newSalary && (
         <button class="banner soft block" onClick={() => setSheet('start')}>
-          💼 Gaji {rm(newSalary.amountSen)} masuk {shortDate(newSalary.date)}. Mula cycle baru?
+          <Icon name="briefcase" /> Gaji {rm(newSalary.amountSen)} masuk {shortDate(newSalary.date)}. Mula cycle baru?
         </button>
       )}
 
@@ -123,7 +124,7 @@ export function CyclePage() {
 
           {state.endingInstallments.map((e) => (
             <p key={e.name} class="banner soft">
-              🎉 Ansuran {e.name} habis cycle ni → {rm(e.amountSen)}/bulan lepas mulai cycle depan.
+              <Icon name="confetti" class="brand" /> Ansuran {e.name} habis cycle ni → {rm(e.amountSen)}/bulan lepas mulai cycle depan.
             </p>
           ))}
 
@@ -150,7 +151,13 @@ export function CyclePage() {
                   <div class="bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} aria-label={`${c?.name ?? ''} dah guna`}>
                     <span class={over > 0 ? 'b-none' : `b-${c?.bucket ?? 'keperluan'}`} style={{ width: `${pct}%` }} />
                   </div>
-                  <small class={over > 0 ? 'warn' : 'muted'}>{over > 0 ? `⚠️ Lebih ${rm(over)}` : `Tinggal ${rm(e.leftSen)}`}</small>
+                  <small class={over > 0 ? 'warn' : 'muted'}>{over > 0 ? (
+                      <>
+                        <Icon name="warning" /> Lebih {rm(over)}
+                      </>
+                    ) : (
+                      `Tinggal ${rm(e.leftSen)}`
+                    )}</small>
                 </li>
               );
             })}
@@ -191,7 +198,7 @@ function QuickSheet(props: { d: AllData; income: boolean; onClose: () => void; o
   const save = async () => {
     await quickAdd({ amountSen: income ? sen : -sen, categoryId: cat, accountId: acc, date, merchant });
     setLastAcc(acc);
-    props.onDone(`⏳ ${income ? 'Duit masuk' : 'Belanja'} ${rm(sen)} disimpan`);
+    props.onDone(`${income ? 'Duit masuk' : 'Belanja'} ${rm(sen)} disimpan (sementara)`);
   };
   return (
     <Sheet title={income ? 'Duit masuk' : 'Belanja'} onClose={props.onClose}>
@@ -291,7 +298,7 @@ function StartSheet(props: { d: AllData; hint: { date: string; amountSen: number
           onClick={async () => {
             const s = parseInput(salary);
             await startCycle({ startDate: date, salarySen: Number.isNaN(s) ? 0 : s, cashSen });
-            props.onDone('Cycle baru bermula 🚀');
+            props.onDone('Cycle baru bermula');
           }}
         >
           Mula cycle

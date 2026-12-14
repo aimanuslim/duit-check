@@ -10,6 +10,7 @@ import { todayIso } from '../actions';
 
 const monthLabel = (ym: string) => `${monthName(ym.slice(5, 7))} ${ym.slice(0, 4)}`;
 import { useCycleData } from './cycle';
+import { Icon } from '../icons';
 
 export function Checklist() {
   const x = useCycleData();
@@ -74,11 +75,11 @@ export function Checklist() {
           <p class="small">
             {s.kind === 'bnpl' ? (
               <>
-                💡 Nampak bayaran <b>{s.name}</b>. Satu repayment boleh cover banyak pembelian, so track sbg <b>satu komitmen amaun berubah</b> (keyword <code>{s.keyword}</code>), bukan satu ansuran setiap pembelian.
+                <Icon name="lightbulb" class="brand" /> Nampak bayaran <b>{s.name}</b>. Satu repayment boleh cover banyak pembelian, so track sbg <b>satu komitmen amaun berubah</b> (keyword <code>{s.keyword}</code>), bukan satu ansuran setiap pembelian.
               </>
             ) : (
               <>
-                💡 Nampak ansuran dlm statement: <b>{s.name}</b> ({s.n}/{s.installment!.months} dlm statement terakhir) · {rm(s.amountSen!)}/bulan · {d.accMap.get(s.accountId)?.name}. Tamat {monthLabel(addMonths(s.installment!.startMonth, s.installment!.months - 1))}.
+                <Icon name="lightbulb" class="brand" /> Nampak ansuran dlm statement: <b>{s.name}</b> ({s.n}/{s.installment!.months} dlm statement terakhir) · {rm(s.amountSen!)}/bulan · {d.accMap.get(s.accountId)?.name}. Tamat {monthLabel(addMonths(s.installment!.startMonth, s.installment!.months - 1))}.
               </>
             )}
           </p>
@@ -111,8 +112,13 @@ export function Checklist() {
                   {it.inst && (
                     <small class="muted">
                       Ansuran · dah bayar {it.inst.paid}/{it.inst.months} · tamat {monthLabel(it.inst.endMonth)} · baki {rm(it.inst.remainingAfterSen)} lepas ni
-                      {it.inst.late > 0 && <b class="warn"> · ⚠️ lewat {it.inst.late} bulan</b>}
-                      {com?.installment?.settledMonth === month ? ' · settle bulan ni' : it.inst.paid + (it.inst.paidThisMonth ? 0 : 1) >= it.inst.months && ' · 🎉 terakhir'}
+                      {it.inst.late > 0 && (
+                        <b class="warn">
+                          {' · '}
+                          <Icon name="warning" /> lewat {it.inst.late} bulan
+                        </b>
+                      )}
+                      {com?.installment?.settledMonth === month ? ' · settle bulan ni' : it.inst.paid + (it.inst.paidThisMonth ? 0 : 1) >= it.inst.months && ' · bayaran terakhir'}
                     </small>
                   )}
                   {!it.tick && it.estimated && (
@@ -122,13 +128,14 @@ export function Checklist() {
                         : 'Amaun berubah — isi masa tick'}
                     </small>
                   )}
-                  {it.coveredBy && <small class="status">✅ Termasuk dlm {items.find((b) => b.id === it.coveredBy!.billItemId)?.name ?? 'bil kad'} (statement {shortDate(it.coveredBy.statementDate)}) — x dikira 2 kali</small>}
+                  {it.coveredBy && <small class="status"><Icon name="check-circle" /> Termasuk dlm {items.find((b) => b.id === it.coveredBy!.billItemId)?.name ?? 'bil kad'} (statement {shortDate(it.coveredBy.statementDate)}) — x dikira 2 kali</small>}
                   {it.tick && (
                     <small class="status">
+                      <Icon name="check-circle" />{' '}
                       {(() => {
                         const t = it.matchedTxnId ? d.txns.find((x) => x.id === it.matchedTxnId) : null;
-                        if (t) return `✅ Dibayar · ${t.merchant || t.description} ${rm(t.amountSen)} · ${shortDate(t.date)}${it.tick!.txnId ? '' : ' (padan auto)'}`;
-                        return it.via === 'other' ? '✅ Dah tick · lain-lain (x ditolak lagi)' : it.via === 'card' ? '✅ Dah tick · kad (masuk bil kad depan)' : '✅ Dah tick · Savers (transaksi belum masuk)';
+                        if (t) return `Dibayar · ${t.merchant || t.description} ${rm(t.amountSen)} · ${shortDate(t.date)}${it.tick!.txnId ? '' : ' (padan auto)'}`;
+                        return it.via === 'other' ? 'Dah tick · lain-lain (x ditolak lagi)' : it.via === 'card' ? 'Dah tick · kad (masuk bil kad depan)' : 'Dah tick · Savers (transaksi belum masuk)';
                       })()}
                     </small>
                   )}
@@ -136,7 +143,7 @@ export function Checklist() {
               </label>
               {com && (
                 <button class="icon-btn" aria-label={`Edit ${it.name}`} onClick={() => setEdit(com)}>
-                  ✎
+                  <Icon name="pencil-simple" />
                 </button>
               )}
             </li>
@@ -159,7 +166,7 @@ export function Checklist() {
                     </small>
                   </span>
                   <button class="icon-btn" aria-label={`Edit ${c.name}`} onClick={() => setEdit(c)}>
-                    ✎
+                    <Icon name="pencil-simple" />
                   </button>
                 </li>
               );
@@ -338,7 +345,7 @@ function TickSheet(props: { item: ChecklistItem; d: AllData; candidates: Candida
                 <li key={txn.id} class="tap" onClick={() => props.onSave(null, txn)}>
                   <div class="row between">
                     <b class="ellipsis">
-                      {isPending(txn) && '⏳ '}
+                      {isPending(txn) && <Icon name="hourglass-medium" label="Sementara" />} 
                       {txn.merchant || txn.description}
                     </b>
                     <Money sen={txn.amountSen} />
@@ -350,7 +357,7 @@ function TickSheet(props: { item: ChecklistItem; d: AllData; candidates: Candida
                 </li>
               ))}
             </ul>
-            <p class="muted small">X jumpa? Tampal screenshot MAE dulu (Import → 📱 MAE), atau tick je:</p>
+            <p class="muted small">X jumpa? Tampal screenshot MAE dulu (Import → MAE), atau tick je:</p>
           </>
         )}
         <label class="field">

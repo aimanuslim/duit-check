@@ -3,6 +3,7 @@ import { getMeta, setMeta } from '../db';
 import { parseInput, rm } from '../money';
 import { DEFAULT_ZAKAT, byCategory, inPeriod, totals, zakatFor, type ZakatSettings } from '../report';
 import { Empty, Header, HelpLink, PeriodPicker, catLabel, monthName, useAsync, useData, usePref, yearsOf } from '../ui';
+import { Icon } from '../icons';
 
 export function Zakat() {
   const [d] = useData();
@@ -32,14 +33,14 @@ export function Zakat() {
   if (!d.txns.length)
     return (
       <main>
-        <Header title="Zakat 🌙" />
+        <Header title="Zakat" />
         <Empty>Import statement dulu.</Empty>
       </main>
     );
 
   return (
     <main>
-      <Header title="Zakat pendapatan 🌙" back="/more" action={<HelpLink section="zakat" />} />
+      <Header title="Zakat pendapatan" back="/more" action={<HelpLink section="zakat" />} />
       <PeriodPicker years={years} year={y} month={month} onChange={(a, b) => (setYear(a), setMonth(b))} />
       <div class="seg" role="radiogroup" aria-label="Kaedah">
         {(['tolakan', 'tanpa'] as const).map((m) => (
@@ -73,7 +74,7 @@ export function Zakat() {
         {nisab === null && <p class="small warn">Nisab {y} belum set, so aku kira je tanpa check nisab.</p>}
         {tot.belumCount > 0 && (
           <p class="small warn">
-            ⚠️ {tot.belumCount} transaksi belum kategori ({rm(tot.belum)} keluar) x masuk kiraan. <a href={`#/txns?y=${y}${month ? `&m=${month}` : ''}&cat=none`}>Sort dulu</a>
+            <Icon name="warning" /> {tot.belumCount} transaksi belum kategori ({rm(tot.belum)} keluar) x masuk kiraan. <a href={`#/txns?y=${y}${month ? `&m=${month}` : ''}&cat=none`}>Sort dulu</a>
           </p>
         )}
       </div>

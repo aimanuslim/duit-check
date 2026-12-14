@@ -22,7 +22,7 @@ export function Accounts() {
 
   return (
     <main>
-      <Header title="Akaun & kad 🏦" back="/more" />
+      <Header title="Akaun & kad" back="/more" />
       {!d.accounts.length && <p class="muted">Akaun muncul auto lepas import statement.</p>}
       <ul class="list">
         {d.accounts.map((a) => (

@@ -15,13 +15,13 @@ export function Keywords() {
 
   return (
     <main>
-      <Header title="Cari keyword 🔎" back="/more" action={<HelpLink section="keyword" />} />
+      <Header title="Cari keyword" back="/more" action={<HelpLink section="keyword" />} />
       <p class="muted small">Merchant dari statement kau, susun ikut jumlah duit. Tap satu → pilih kategori → jadi rule, semua yg sama terus ikut.</p>
       <label class="check">
         <input type="checkbox" checked={onlyNew} onChange={(e) => setOnlyNew((e.target as HTMLInputElement).checked)} />
         <span>Belum kategori je</span>
       </label>
-      {!groups.length && <Empty>{onlyNew ? 'Semua dah ada kategori 🎉' : 'Takde data.'}</Empty>}
+      {!groups.length && <Empty>{onlyNew ? 'Semua dah ada kategori.' : 'Takde data.'}</Empty>}
       <ul class="list">
         {groups.slice(0, 300).map((g) => (
           <li
@@ -57,7 +57,7 @@ export function Keywords() {
                 const n = await addRule(kw, cat);
                 setOpen(null);
                 reload();
-                setToast(`Rule "${kw.trim().toUpperCase()}" · ${n} transaksi masuk kategori ✨`);
+                setToast(`Rule "${kw.trim().toUpperCase()}" · ${n} transaksi masuk kategori`);
               }}
             />
           </div>

@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 import { addRule, applyRules } from '../actions';
 import { BUCKETS, BUCKET_LABEL, TRANSFER_CATEGORY_ID, canDeduct, deleteCategory, deleteRule, saveCategory, type Bucket, type Category } from '../db';
 import { Header, HelpLink, Sheet, Toast, catLabel, useData } from '../ui';
+import { Icon } from '../icons';
 
 export function Categories() {
   const [d, reload] = useData();
@@ -36,7 +37,11 @@ export function Categories() {
                 <li key={c.id} class="tap row between" onClick={() => setEdit(c)}>
                   <span>
                     {catLabel(c)}
-                    {c.zakatDeduct && <small class="tag">🌙 tolak zakat</small>}
+                    {c.zakatDeduct && (
+                      <small class="tag">
+                        <Icon name="moon" /> tolak zakat
+                      </small>
+                    )}
                   </span>
                   <small class="muted">{count(c.id)} txn · {d.rules.filter((r) => r.categoryId === c.id).length} rule</small>
                 </li>
@@ -86,7 +91,7 @@ export function Categories() {
                 setToast(`Rule dibuang · ${n} transaksi berubah`);
               }}
             >
-              ×
+              <Icon name="x" />
             </button>
           </li>
         ))}
@@ -99,7 +104,7 @@ export function Categories() {
           setToast(`${n} transaksi dikemaskini`);
         }}
       >
-        🔄 Apply semula semua rule
+        <Icon name="arrows-clockwise" /> Apply semula semua rule
       </button>
 
       {edit && (
@@ -150,7 +155,7 @@ function CatSheet(props: { cat: Category | null; used: number; onClose: () => vo
           <label class="check">
             <input type="checkbox" checked={deduct} onChange={(e) => setDeduct((e.target as HTMLInputElement).checked)} />
             <span>
-              🌙 Tolak masa kira zakat (dengan tolakan)
+              <Icon name="moon" /> Tolak masa kira zakat (dengan tolakan)
               <br />
               <small class="muted">Default ON utk Keperluan. ON-kan utk benda lain kalau panduan negeri kau benarkan, cth pemberian kat mak ayah.</small>
             </span>

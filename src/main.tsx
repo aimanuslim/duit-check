@@ -17,6 +17,7 @@ import { Settings } from './views/settings';
 import { Txns } from './views/txns';
 import { Zakat } from './views/zakat';
 import './style.css';
+import { Icon, type IconName } from './icons';
 
 let applyUpdate: (() => void) | null = null;
 let notifyUpdate: (() => void) | null = null;
@@ -49,12 +50,12 @@ function View({ path, query }: { path: string; query: string }) {
 }
 
 const TABS = [
-  { path: '/', label: 'Overview', icon: '📊', match: ['/'] },
+  { path: '/', label: 'Overview', icon: 'chart-bar' as IconName, match: ['/'] },
   // Max 5 tabs (ui-ux-pro-max bottom-nav-limit): daily Cycle gets a tab, yearly Zakat moves under Lagi.
-  { path: '/cycle', label: 'Cycle', icon: '💸', match: ['/cycle', '/checklist'] },
-  { path: '/txns', label: 'Transaksi', icon: '📜', match: ['/txns'] },
-  { path: '/import', label: 'Import', icon: '⬆️', match: ['/import'] },
-  { path: '/more', label: 'Lagi', icon: '☰', match: ['/more', '/categories', '/keywords', '/accounts', '/settings', '/zakat'] },
+  { path: '/cycle', label: 'Cycle', icon: 'wallet' as IconName, match: ['/cycle', '/checklist'] },
+  { path: '/txns', label: 'Transaksi', icon: 'list-bullets' as IconName, match: ['/txns'] },
+  { path: '/import', label: 'Import', icon: 'upload-simple' as IconName, match: ['/import'] },
+  { path: '/more', label: 'Lagi', icon: 'dots-three-circle' as IconName, match: ['/more', '/categories', '/keywords', '/accounts', '/settings', '/zakat'] },
 ];
 
 function App() {
@@ -87,7 +88,7 @@ function App() {
             Backup
           </a>
           <button class="icon-btn" aria-label="Tutup" onClick={() => setRemind(false)}>
-            ×
+            <Icon name="x" />
           </button>
         </div>
       )}
@@ -95,7 +96,7 @@ function App() {
       <nav class="tabs">
         {TABS.map((tab) => (
           <a key={tab.path} href={`#${tab.path}`} class={tab.match.includes(path) ? 'on' : ''}>
-            <span aria-hidden="true">{tab.icon}</span>
+            <Icon name={tab.icon} />
             {tab.label}
           </a>
         ))}
