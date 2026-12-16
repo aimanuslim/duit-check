@@ -171,7 +171,10 @@ export function cycleState(cycle: Cycle, txns: Txn[], accounts: Account[], state
     if (it.via === 'other') continue;
     const want = -it.tick.amountSen;
     const wantCard = it.via === 'card';
-    const hit = txns.find((t) => !used.has(t.id) && t.amountSen === want && t.date >= cycle.startDate && (wantCard ? acc.get(t.accountId)?.kind === 'credit_card' : isCash(acc.get(t.accountId))));
+    // 'Tick je' (or 'Bukan ni'): a txn already in the app when you ticked isn't it, e.g. last month's late
+    // payment that happens to fall inside this cycle. Only txns added afterwards (MAE paste, statement) can match.
+    const fresh = it.tick.freshOnly ? it.tick.at : -Infinity;
+    const hit = txns.find((t) => !used.has(t.id) && t.amountSen === want && t.date >= cycle.startDate && t.createdAt > fresh && (wantCard ? acc.get(t.accountId)?.kind === 'credit_card' : isCash(acc.get(t.accountId))));
     if (hit) {
       used.add(hit.id);
       it.matchedTxnId = hit.id;

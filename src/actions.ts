@@ -168,9 +168,15 @@ export async function startCycle(input: { startDate: string; salarySen: number; 
 export async function tickItem(c: Cycle, itemId: string, amountSen: number | null, txn?: Txn, categoryId = '', via?: 'cash' | 'card' | 'other'): Promise<void> {
   const ticks = c.ticks.filter((t) => t.itemId !== itemId);
   if (txn) ticks.push({ itemId, amountSen: -txn.amountSen, at: Date.now(), txnId: txn.id });
-  else if (amountSen !== null) ticks.push({ itemId, amountSen, at: Date.now(), ...(via ? { via } : {}) });
+  // Ticked without picking a txn: none of the existing ones is it, so only later txns may match.
+  else if (amountSen !== null) ticks.push({ itemId, amountSen, at: Date.now(), freshOnly: true, ...(via ? { via } : {}) });
   await putCycle({ ...c, ticks });
   if (txn && categoryId && txn.catSource !== 'manual') await updateTxn(txn.id, { categoryId, catSource: 'manual', transferPairId: null });
+}
+
+/** "Bukan ni": the auto-matched txn isn't this payment. Keep the tick, stop matching existing txns. */
+export async function rejectAutoMatch(c: Cycle, itemId: string): Promise<void> {
+  await putCycle({ ...c, ticks: c.ticks.map((t) => (t.itemId === itemId ? { ...t, freshOnly: true, at: Date.now() } : t)) });
 }
 
 /** "Set baki sebenar": your real balance now; everything is counted from here. */

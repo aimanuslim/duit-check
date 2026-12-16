@@ -121,6 +121,8 @@ export interface Tick {
   txnId?: string;
   /** unlinked tick: how you paid (cash / card / other). Missing on old ticks = the commitment's account. */
   via?: 'cash' | 'card' | 'other';
+  /** 'Tick je' = none of the txns already in the app is this payment: only match txns added after the tick */
+  freshOnly?: boolean;
 }
 
 export interface Envelope {

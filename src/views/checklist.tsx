@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { tickItem } from '../actions';
+import { rejectAutoMatch, tickItem } from '../actions';
 import type { ChecklistItem, TickVia } from '../cycle';
 import { deleteCommitment, getMeta, isPending, saveCommitment, setMeta, type Commitment, type Txn } from '../db';
 import { addMonths, baseline, calendarN, installmentProgress, suggestInstallments, type InstallmentSuggestion } from '../installment';
@@ -134,7 +134,28 @@ export function Checklist() {
                       <Icon name="check-circle" />{' '}
                       {(() => {
                         const t = it.matchedTxnId ? d.txns.find((x) => x.id === it.matchedTxnId) : null;
-                        if (t) return `Dibayar · ${t.merchant || t.description} ${rm(t.amountSen)} · ${shortDate(t.date)}${it.tick!.txnId ? '' : ' (padan auto)'}`;
+                        if (t)
+                          return (
+                            <>
+                              Dibayar · {t.merchant || t.description} {rm(t.amountSen)} · {shortDate(t.date)}
+                              {!it.tick!.txnId && (
+                                <>
+                                  {' (padan auto) · '}
+                                  <button
+                                    class="link-btn"
+                                    onClick={async (e) => {
+                                      e.preventDefault();
+                                      await rejectAutoMatch(cycle!, it.id);
+                                      x.reload();
+                                      setToast('OK — tunggu transaksi baru masuk');
+                                    }}
+                                  >
+                                    Bukan ni
+                                  </button>
+                                </>
+                              )}
+                            </>
+                          );
                         return it.via === 'other' ? 'Dah tick · lain-lain (x ditolak lagi)' : it.via === 'card' ? 'Dah tick · kad (masuk bil kad depan)' : 'Dah tick · Savers (transaksi belum masuk)';
                       })()}
                     </small>

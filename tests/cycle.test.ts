@@ -182,3 +182,22 @@ describe('pay by any method', () => {
     expect(s.items[0].estimate).toEqual({ maxSen: 21_000, avgSen: 15_000, months: 2, source: 'mixed' });
   });
 });
+
+describe('tick je: only txns added after the tick can match', () => {
+  const mama: Commitment = { ...com('mama', 70_000, 'sav'), name: 'Mama' };
+  // last month's payment, paid late so it falls inside this cycle; already in the app (createdAt 100)
+  const late = tx({ date: '2026-12-22', amountSen: -70_000, description: 'TRANSFER · MAMA · nov26', createdAt: 100 });
+  const base = { ...cycle, ticks: [] as Cycle['ticks'] };
+  it('old-style tick auto-matches it (the bug); a fresh-only tick does not, and deducts cash', () => {
+    const old = cycleState({ ...base, ticks: [{ itemId: 'mama', amountSen: 70_000, at: 5000, via: 'cash' }] }, [...txns, late], accounts, statements, [mama], cats);
+    expect(old.items.find((i) => i.id === 'mama')!.matchedTxnId).toBe(late.id);
+    const fresh = cycleState({ ...base, ticks: [{ itemId: 'mama', amountSen: 70_000, at: 5000, via: 'cash', freshOnly: true }] }, [...txns, late], accounts, statements, [mama], cats);
+    expect(fresh.items.find((i) => i.id === 'mama')!.matchedTxnId).toBeNull();
+    expect(fresh.cashSen).toBe(old.cashSen - 70_000);
+  });
+  it('this month’s payment pasted later matches, and the tick stops being deducted', () => {
+    const dec = tx({ statementId: ALERT_STATEMENT, date: '2026-12-23', amountSen: -70_000, description: 'TRANSFER · MAMA · dec26', createdAt: 9000 });
+    const s = cycleState({ ...base, ticks: [{ itemId: 'mama', amountSen: 70_000, at: 5000, via: 'cash', freshOnly: true }] }, [...txns, late, dec], accounts, statements, [mama], cats);
+    expect(s.items.find((i) => i.id === 'mama')!.matchedTxnId).toBe(dec.id);
+  });
+});
